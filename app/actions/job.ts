@@ -46,11 +46,14 @@ export async function getCalendarData() {
     const auth = await requireStaffSession();
     if (!auth.authorized) return { success: false, error: auth.error };
 
-    const [jobs, masterStages, apps] = await Promise.all([
+    const [jobs, masterStages, apps, customers] = await Promise.all([
       prisma.jobOpening.findMany({
         select: {
           id: true,
           noRegistrasi: true,
+          noFormB1: true,
+          customerId: true,
+          customer: { select: { id: true, name: true, code: true } },
           positionName: true,
           position: { select: { name: true } },
           status: true,
@@ -82,12 +85,19 @@ export async function getCalendarData() {
             orderBy: { scheduledAt: "desc" }
           }
         }
+      }),
+      prisma.masterCustomer.findMany({
+        select: { id: true, name: true, code: true },
+        orderBy: { name: "asc" }
       })
     ]);
 
     const mappedJobs = jobs.map((j) => ({
       id: j.id,
       noRegistrasi: j.noRegistrasi,
+      noFormB1: j.noFormB1 || null,
+      customerId: j.customerId,
+      customerName: j.customer?.name || "-",
       posisi: j.positionName || j.position?.name || "-",
       globalStatus: j.status === 'ACTIVE' ? 'Active' : j.status === 'CLOSED' ? 'Closed' : j.status,
       publishedDate: j.createdAt.toISOString()
@@ -269,6 +279,7 @@ export async function getCalendarData() {
       jobs: mappedJobs,
       applications: mappedApps,
       candidates: mappedCandidates,
+      customers: customers.map((c) => ({ id: c.id, name: c.name, code: c.code })),
       stages: masterStages.map((s) => ({ id: s.id, name: s.name, orderIndex: s.orderIndex }))
     };
   } catch (error: any) {
@@ -1190,9 +1201,10 @@ export async function applyToJob(jobId: string) {
 
     const existingActiveApp = await prisma.application.findFirst({
       where: {
-        candidateProfile: {
-          OR: nikMatchConditions,
-        },
+        OR: [
+          { candidateProfileId: profile.id },
+          { candidateProfile: { OR: nikMatchConditions } },
+        ],
         status: {
           in: ["ACTIVE", "HIRED"],
         },
@@ -1215,7 +1227,7 @@ export async function applyToJob(jobId: string) {
 
       return {
         success: false,
-        error: `Sesuai aturan rekrutmen perusahaan, 1 kandidat (NIK: ${candidateNik}) hanya dapat melamar pada 1 lowongan pekerjaan. Anda saat ini masih terdaftar dalam proses seleksi aktif untuk posisi "${activeJobTitle}" (No. Registrasi: ${activeJobRef}).`,
+        error: `Sesuai aturan rekrutmen perusahaan, setiap kandidat hanya dapat melamar pada 1 lowongan pekerjaan yang sedang aktif. Anda saat ini masih terdaftar dalam proses seleksi aktif untuk posisi "${activeJobTitle}" (No. Registrasi: ${activeJobRef}).`,
       };
     }
 
@@ -2191,6 +2203,7 @@ export interface PipelineFilterParams {
   search?: string;
   position?: string;
   customerId?: string;
+  noFormB1?: string;
   startDate?: string;
   endDate?: string;
 }
@@ -2199,6 +2212,7 @@ export async function getFilteredPipelineData({
   search = "",
   position = "",
   customerId = "",
+  noFormB1 = "",
   startDate = "",
   endDate = "",
 }: PipelineFilterParams = {}) {
@@ -2208,6 +2222,9 @@ export async function getFilteredPipelineData({
 
     const jobWhere: any = { status: "ACTIVE" };
     if (customerId) jobWhere.customerId = customerId;
+    if (noFormB1 && noFormB1.trim()) {
+      jobWhere.noFormB1 = { contains: noFormB1.trim(), mode: "insensitive" };
+    }
     if (position) {
       jobWhere.OR = [
         { positionName: { contains: position, mode: "insensitive" } },

@@ -46,12 +46,14 @@ export default function PipelineClient({
 
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [filterPosition, setFilterPosition] = useState("");
+  const [filterNoFormB1, setFilterNoFormB1] = useState("");
   const [filterStartDate, setFilterStartDate] = useState("");
   const [filterEndDate, setFilterEndDate] = useState("");
   const [filterCustomer, setFilterCustomer] = useState("");
 
   const [activeFilters, setActiveFilters] = useState({
     position: "",
+    noFormB1: "",
     startDate: "",
     endDate: "",
     customer: "",
@@ -111,6 +113,7 @@ export default function PipelineClient({
         search: debouncedSearch,
         position: activeFilters.position,
         customerId: activeFilters.customer,
+        noFormB1: activeFilters.noFormB1,
         startDate: activeFilters.startDate,
         endDate: activeFilters.endDate,
       });
@@ -126,6 +129,7 @@ export default function PipelineClient({
   const handleApplyFilter = () => {
     setActiveFilters({
       position: filterPosition,
+      noFormB1: filterNoFormB1,
       startDate: filterStartDate,
       endDate: filterEndDate,
       customer: filterCustomer,
@@ -135,11 +139,13 @@ export default function PipelineClient({
 
   const clearFilters = () => {
     setFilterPosition("");
+    setFilterNoFormB1("");
     setFilterStartDate("");
     setFilterEndDate("");
     setFilterCustomer("");
     setActiveFilters({
       position: "",
+      noFormB1: "",
       startDate: "",
       endDate: "",
       customer: "",
@@ -204,7 +210,7 @@ export default function PipelineClient({
   ).sort();
 
   const hasActiveFilters = Boolean(
-    activeFilters.position || activeFilters.startDate || activeFilters.endDate || activeFilters.customer
+    activeFilters.position || activeFilters.noFormB1 || activeFilters.startDate || activeFilters.endDate || activeFilters.customer
   );
 
   return (
@@ -437,6 +443,17 @@ export default function PipelineClient({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">No. Form B1</label>
+                <input
+                  type="text"
+                  placeholder="Cari No. Form B1 (cth: B1/DPP/...)"
+                  value={filterNoFormB1}
+                  onChange={(e) => setFilterNoFormB1(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:border-primary focus:ring-1 focus:ring-primary outline-hidden bg-white text-slate-900"
+                />
               </div>
 
               <div>

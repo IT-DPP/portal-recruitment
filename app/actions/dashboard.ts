@@ -6,6 +6,7 @@ import { requireStaffSession } from "@/lib/auth-guard";
 export interface DashboardJob {
   id: string;
   noRegistrasi: string;
+  noFormB1?: string | null;
   posisi: string;
   siteId: string;
   jumlahPermintaan: number;
@@ -88,6 +89,7 @@ export async function getExecutiveDashboardData() {
         select: {
           id: true,
           noRegistrasi: true,
+          noFormB1: true,
           positionName: true,
           position: { select: { name: true } },
           siteId: true,
@@ -163,6 +165,7 @@ export async function getExecutiveDashboardData() {
     const jobs: DashboardJob[] = rawJobs.map((j) => ({
       id: j.id,
       noRegistrasi: j.noRegistrasi,
+      noFormB1: j.noFormB1 || null,
       posisi: j.positionName || j.position?.name || "-",
       siteId: j.siteId,
       jumlahPermintaan: j.jumlahPermintaan,

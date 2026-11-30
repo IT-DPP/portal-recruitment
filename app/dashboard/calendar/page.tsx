@@ -26,6 +26,9 @@ import { useDebounce } from "@/hooks/useDebounce";
 interface Job {
   id: string;
   noRegistrasi: string;
+  noFormB1?: string | null;
+  customerId?: string | null;
+  customerName?: string | null;
   posisi: string;
   siteId?: string;
   globalStatus: string;
@@ -79,6 +82,7 @@ export default function CalendarPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
   const [candidates, setCandidates] = useState<Record<string, Candidate>>({});
+  const [customers, setCustomers] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   // Controlled calendar date navigation
@@ -95,11 +99,15 @@ export default function CalendarPage() {
   // Modal Filters
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [filterJob, setFilterJob] = useState("");
+  const [filterNoFormB1, setFilterNoFormB1] = useState("");
+  const [filterCustomer, setFilterCustomer] = useState("");
   const [filterStartDate, setFilterStartDate] = useState("");
   const [filterEndDate, setFilterEndDate] = useState("");
 
   const [activeFilters, setActiveFilters] = useState({
     job: "",
+    noFormB1: "",
+    customer: "",
     startDate: "",
     endDate: ""
   });
@@ -128,10 +136,12 @@ export default function CalendarPage() {
         const loadedJobs = res.jobs || [];
         const loadedApps = res.applications || [];
         const loadedCands = res.candidates || {};
+        const loadedCustomers = res.customers || [];
 
         setJobs(loadedJobs);
         setApplications(loadedApps);
         setCandidates(loadedCands);
+        setCustomers(loadedCustomers);
 
         // Smart initial date: Find the month with the most schedule events
         const schedules = loadedApps
@@ -165,6 +175,19 @@ export default function CalendarPage() {
 
       // Filter by specific job
       if (activeFilters.job && job?.id !== activeFilters.job) {
+        match = false;
+      }
+
+      // Filter by No. Form B1
+      if (activeFilters.noFormB1) {
+        const b1 = (job?.noFormB1 || "").toLowerCase();
+        if (!b1.includes(activeFilters.noFormB1.toLowerCase().trim())) {
+          match = false;
+        }
+      }
+
+      // Filter by Customer
+      if (activeFilters.customer && job?.customerId !== activeFilters.customer) {
         match = false;
       }
 
@@ -271,6 +294,8 @@ export default function CalendarPage() {
   const handleApplyFilter = () => {
     setActiveFilters({
       job: filterJob,
+      noFormB1: filterNoFormB1,
+      customer: filterCustomer,
       startDate: filterStartDate,
       endDate: filterEndDate
     });
@@ -279,10 +304,14 @@ export default function CalendarPage() {
 
   const clearFilters = () => {
     setFilterJob("");
+    setFilterNoFormB1("");
+    setFilterCustomer("");
     setFilterStartDate("");
     setFilterEndDate("");
     setActiveFilters({
       job: "",
+      noFormB1: "",
+      customer: "",
       startDate: "",
       endDate: ""
     });
@@ -562,7 +591,18 @@ export default function CalendarPage() {
   }, [filteredApps, candidates, jobs, selectedCandidateData]);
 
   const activeJobs = jobs.filter((j) => j.globalStatus === "Active");
-  const isFilterActive = activeFilters.job || activeFilters.startDate || activeFilters.endDate || selectedCandidateId;
+  const isFilterActive = activeFilters.job || activeFilters.noFormB1 || activeFilters.customer || activeFilters.startDate || activeFilters.endDate || selectedCandidateId;
+
+  const customerSelectOptions = useMemo(() => {
+    return [
+      { value: "", label: "Semua Customer" },
+      ...customers.map((c) => ({
+        value: c.id,
+        label: c.name,
+        subLabel: c.code || undefined
+      }))
+    ];
+  }, [customers]);
 
   const candidateSelectOptions = useMemo(() => {
     const opts: { value: string; label: string; subLabel?: string; badge?: string }[] = [
@@ -912,6 +952,29 @@ export default function CalendarPage() {
                 <p className="text-[11px] text-on-surface-variant mt-1.5">
                   Jika kandidat dipilih, kalender akan menampilkan riwayat khusus dari tahap Administrasi sampai tahap berjalan.
                 </p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Form B1</label>
+                <input
+                  type="text"
+                  placeholder="Cari No. Form B1 (cth: B1/DPP/...)"
+                  value={filterNoFormB1}
+                  onChange={(e) => setFilterNoFormB1(e.target.value)}
+                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">Customer / Klien</label>
+                <SearchableSelect
+                  options={customerSelectOptions}
+                  value={filterCustomer}
+                  onChange={(val) => setFilterCustomer(val)}
+                  placeholder="Semua Customer"
+                  searchPlaceholder="Cari customer / klien..."
+                  debounceMs={250}
+                />
               </div>
 
               <div>

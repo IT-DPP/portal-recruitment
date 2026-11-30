@@ -191,13 +191,13 @@ export default function CandidateSidebar({
             onClick={handleLogout}
             className={`
               w-full flex items-center px-3 py-2.5 rounded-md transition-colors group cursor-pointer
-              text-status-error hover:bg-red-50/70 border border-transparent hover:border-red-200 font-bold
+              text-slate-600 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200 font-medium
               ${isCollapsed ? "justify-center" : ""}
             `}
-            title={isCollapsed ? "Logout" : undefined}
+            title={isCollapsed ? "Keluar / Sign Out" : undefined}
           >
-            <LogOut className={`w-5 h-5 shrink-0 text-primary ${isCollapsed ? "" : "mr-3"}`} />
-            {!isCollapsed && <span className="text-xs text-primary">Keluar / Sign Out</span>}
+            <LogOut className={`w-5 h-5 shrink-0 text-slate-500 group-hover:text-red-600 ${isCollapsed ? "" : "mr-3"}`} />
+            {!isCollapsed && <span className="text-xs group-hover:text-red-600">Keluar / Sign Out</span>}
           </button>
         </div>
       </aside>

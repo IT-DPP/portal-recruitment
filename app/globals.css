@@ -3,40 +3,40 @@
 
 :root {
   --background: #f8f9fa;
-  --foreground: #191c1d;
+  --foreground: #0f172a;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   
-  --color-primary: #D9232A;
-  --color-primary-hover: #B91C1C;
-  --color-primary-container: #B91C1C;
+  --color-primary: #8F1D22;
+  --color-primary-hover: #731418;
+  --color-primary-container: #731418;
   --color-primary-fixed-dim: #FCA5A5;
-  --color-on-surface: #191c1d;
-  --color-on-surface-variant: #42474f;
-  --color-table-border: #E0E0E0;
-  --color-table-header-bg: #F1F3F4;
-  --color-status-success: #2E7D32;
-  --color-status-error: #D32F2F;
-  --color-status-warning: #ED6C02;
-  --color-status-info: #0288D1;
-  --color-status-neutral: #757575;
-  --color-secondary: #D9232A;
-  --color-secondary-hover: #B91C1C;
-  --color-secondary-container: #FEE2E2;
+  --color-on-surface: #1e293b;
+  --color-on-surface-variant: #64748b;
+  --color-table-border: #E2E8F0;
+  --color-table-header-bg: #F8FAFC;
+  --color-status-success: #16A34A;
+  --color-status-error: #DC2626;
+  --color-status-warning: #D97706;
+  --color-status-info: #0284C7;
+  --color-status-neutral: #64748B;
+  --color-secondary: #334155;
+  --color-secondary-hover: #1e293b;
+  --color-secondary-container: #f1f5f9;
   --color-on-secondary: #FFFFFF;
-  --color-on-secondary-container: #7F1D1D;
-  --color-surface-container-high: #e7e8e9;
+  --color-on-secondary-container: #0f172a;
+  --color-surface-container-high: #e2e8f0;
   --color-surface-container-lowest: #ffffff;
-  --color-surface-container-low: #f3f4f5;
-  --color-surface-container: #edeeef;
-  --color-surface-bright: #f8f9fa;
-  --color-outline-variant: #c2c7d1;
-  --color-outline: #727780;
-  --color-dpp-red: #D9232A;
-  --color-dpp-red-hover: #B91C1C;
+  --color-surface-container-low: #f8fafc;
+  --color-surface-container: #f1f5f9;
+  --color-surface-bright: #ffffff;
+  --color-outline-variant: #cbd5e1;
+  --color-outline: #64748b;
+  --color-dpp-red: #8F1D22;
+  --color-dpp-red-hover: #731418;
   --color-dpp-navy: #0A2540;
   --color-dpp-slate: #1E293B;
   --color-dpp-amber: #D97706;

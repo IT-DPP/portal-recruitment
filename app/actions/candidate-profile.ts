@@ -132,6 +132,9 @@ export async function saveCandidateProfile(data: any, isDraft: boolean) {
 
     if (data.nik && data.nik.trim().length > 0) {
       const cleanNik = data.nik.trim()
+      if (!/^\d{16}$/.test(cleanNik)) {
+        return { success: false, error: "Nomor Induk Kependudukan (NIK) harus terdiri dari tepat 16 digit angka." }
+      }
       nikHash = hashField(cleanNik)
 
       // Cek apakah NIK ini sudah digunakan oleh akun lain
@@ -149,10 +152,18 @@ export async function saveCandidateProfile(data: any, isDraft: boolean) {
       }
 
       encryptedNik = encryptField(cleanNik)
+    } else if (!isDraft) {
+      return { success: false, error: "Nomor Induk Kependudukan (NIK) wajib diisi dengan tepat 16 digit angka." }
     }
 
     if (data.kk && data.kk.trim().length > 0) {
-      encryptedKk = encryptField(data.kk.trim())
+      const cleanKk = data.kk.trim()
+      if (!/^\d{16}$/.test(cleanKk)) {
+        return { success: false, error: "Nomor Kartu Keluarga (KK) harus terdiri dari tepat 16 digit angka." }
+      }
+      encryptedKk = encryptField(cleanKk)
+    } else if (!isDraft) {
+      return { success: false, error: "Nomor Kartu Keluarga (KK) wajib diisi dengan tepat 16 digit angka." }
     }
 
     // Upsert CandidateProfile

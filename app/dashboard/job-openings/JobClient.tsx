@@ -255,7 +255,7 @@ export default function JobClient({
                           <td className="px-6 py-4 font-semibold text-black">
                             {job.positionName || job.position?.name || "Posisi Umum"}
                             {job.isPriority && (
-                              <span className="ml-2 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-red-100 text-red-700 border border-red-200">Priority</span>
+                              <span className="ml-2 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-red-50 text-red-900 border border-red-200">Priority</span>
                             )}
                           </td>
                           <td className="px-6 py-4 text-on-surface-variant">
@@ -300,7 +300,7 @@ export default function JobClient({
                         <h3 className="text-lg font-bold text-primary leading-tight flex items-center gap-2">
                           {job.positionName || job.position?.name || "Posisi Umum"}
                           {job.isPriority && (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-red-100 text-red-700 border border-red-200">Priority</span>
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-red-50 text-red-900 border border-red-200">Priority</span>
                           )}
                         </h3>
                       </div>

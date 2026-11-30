@@ -235,7 +235,7 @@ export default function CandidateJobsClient({
               setProvince("");
               setDepartment("");
             }}
-            className="mt-6 px-6 py-2 bg-primary text-white rounded-xl font-semibold hover:bg-primary-container transition-colors shadow-sm"
+            className="mt-6 px-6 py-2 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-slate-900 rounded-xl font-semibold transition-colors shadow-2xs"
           >
             Reset Filter
           </button>
@@ -391,10 +391,10 @@ export default function CandidateJobsClient({
 
               {selectedJob.kualifikasi && (
                 <div>
-                  <h4 className="font-bold text-lg text-primary mb-3">
+                  <h4 className="font-bold text-base text-slate-900 mb-2.5">
                     Persyaratan
                   </h4>
-                  <div className="text-sm text-black whitespace-pre-wrap leading-relaxed">
+                  <div className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
                     {selectedJob.kualifikasi}
                   </div>
                 </div>
@@ -402,10 +402,10 @@ export default function CandidateJobsClient({
 
               {selectedJob.benefit && (
                 <div>
-                  <h4 className="font-bold text-lg text-primary mb-3">
+                  <h4 className="font-bold text-base text-slate-900 mb-2.5">
                     Benefit
                   </h4>
-                  <div className="text-sm text-black whitespace-pre-wrap leading-relaxed">
+                  <div className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
                     {selectedJob.benefit}
                   </div>
                 </div>
@@ -415,7 +415,7 @@ export default function CandidateJobsClient({
             <div className="p-6 bg-surface-container-lowest border-t border-table-border flex justify-end gap-3 shrink-0">
               <button
                 onClick={() => setSelectedJob(null)}
-                className="px-5 py-2.5 text-sm font-semibold text-on-surface-variant hover:bg-surface-container-low rounded-xl transition-colors"
+                className="px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 rounded-xl transition-colors"
                 disabled={isApplying}
               >
                 Batal
