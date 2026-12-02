@@ -185,6 +185,27 @@ export default function CandidateProfilePage() {
   };
 
   const handleSaveAction = async (isDraft: boolean) => {
+    // Validasi NIK dan KK: Harus tepat 16 digit angka
+    if (!isDraft) {
+      if (!formData.nik || !/^\d{16}$/.test(formData.nik.trim())) {
+        alert("Nomor Induk Kependudukan (NIK) wajib diisi dengan tepat 16 digit angka.");
+        return;
+      }
+      if (!formData.kk || !/^\d{16}$/.test(formData.kk.trim())) {
+        alert("Nomor Kartu Keluarga (KK) wajib diisi dengan tepat 16 digit angka.");
+        return;
+      }
+    } else {
+      if (formData.nik && formData.nik.trim().length > 0 && !/^\d{16}$/.test(formData.nik.trim())) {
+        alert("Nomor Induk Kependudukan (NIK) harus terdiri dari tepat 16 digit angka.");
+        return;
+      }
+      if (formData.kk && formData.kk.trim().length > 0 && !/^\d{16}$/.test(formData.kk.trim())) {
+        alert("Nomor Kartu Keluarga (KK) harus terdiri dari tepat 16 digit angka.");
+        return;
+      }
+    }
+
     setIsSaving(true);
     setSaveSuccess(false);
 
@@ -239,7 +260,7 @@ export default function CandidateProfilePage() {
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-20">
       <div>
-        <h2 className="text-2xl font-bold text-primary tracking-tight">My Profile</h2>
+        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">My Profile</h2>
         <p className="text-sm text-on-surface-variant mt-1">
           Complete your profile to apply for jobs.
         </p>
@@ -373,30 +394,56 @@ export default function CandidateProfilePage() {
 
               <div className="col-span-1 md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-on-surface uppercase tracking-wider">No NIK <span className="text-status-error">*</span></label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-on-surface uppercase tracking-wider">No NIK <span className="text-status-error">*</span></label>
+                    <span className={`text-[11px] font-mono font-medium ${formData.nik.length === 16 ? "text-emerald-600 font-bold" : formData.nik.length > 0 ? "text-amber-600" : "text-slate-400"}`}>
+                      {formData.nik.length}/16 digit
+                    </span>
+                  </div>
                   <input
                     type="text"
                     inputMode="numeric"
+                    pattern="[0-9]{16}"
                     maxLength={16}
                     value={formData.nik}
                     onChange={(e) => handleInputChange("nik", e.target.value.replace(/\D/g, "").slice(0, 16))}
-                    className="w-full px-4 py-2.5 bg-surface-bright border border-outline-variant rounded-xl text-sm font-bold text-black focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                    className={`w-full px-4 py-2.5 bg-surface-bright border rounded-xl text-sm font-bold text-black outline-none transition-colors ${
+                      formData.nik && formData.nik.length !== 16
+                        ? "border-amber-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                        : "border-outline-variant focus:border-primary focus:ring-1 focus:ring-primary"
+                    }`}
                     placeholder="16 Digit NIK"
                     required
                   />
+                  {formData.nik && formData.nik.length !== 16 && (
+                    <p className="text-[11px] text-amber-600 font-medium">NIK harus pas 16 digit angka ({16 - formData.nik.length} digit lagi).</p>
+                  )}
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-on-surface uppercase tracking-wider">No KK <span className="text-status-error">*</span></label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-on-surface uppercase tracking-wider">No KK <span className="text-status-error">*</span></label>
+                    <span className={`text-[11px] font-mono font-medium ${formData.kk.length === 16 ? "text-emerald-600 font-bold" : formData.kk.length > 0 ? "text-amber-600" : "text-slate-400"}`}>
+                      {formData.kk.length}/16 digit
+                    </span>
+                  </div>
                   <input
                     type="text"
                     inputMode="numeric"
+                    pattern="[0-9]{16}"
                     maxLength={16}
                     value={formData.kk}
                     onChange={(e) => handleInputChange("kk", e.target.value.replace(/\D/g, "").slice(0, 16))}
-                    className="w-full px-4 py-2.5 bg-surface-bright border border-outline-variant rounded-xl text-sm font-bold text-black focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                    className={`w-full px-4 py-2.5 bg-surface-bright border rounded-xl text-sm font-bold text-black outline-none transition-colors ${
+                      formData.kk && formData.kk.length !== 16
+                        ? "border-amber-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                        : "border-outline-variant focus:border-primary focus:ring-1 focus:ring-primary"
+                    }`}
                     placeholder="16 Digit No KK"
                     required
                   />
+                  {formData.kk && formData.kk.length !== 16 && (
+                    <p className="text-[11px] text-amber-600 font-medium">No. KK harus pas 16 digit angka ({16 - formData.kk.length} digit lagi).</p>
+                  )}
                 </div>
               </div>
             </div>

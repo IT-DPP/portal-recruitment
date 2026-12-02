@@ -41,12 +41,16 @@ export default function ExecutiveDashboard() {
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [filterPosition, setFilterPosition] = useState("");
   const [filterCustomer, setFilterCustomer] = useState("");
+  const [filterNoFormB1, setFilterNoFormB1] = useState("");
+  const [filterCandidateName, setFilterCandidateName] = useState("");
   const [filterStartDate, setFilterStartDate] = useState("");
   const [filterEndDate, setFilterEndDate] = useState("");
 
   const [activeFilters, setActiveFilters] = useState({
     position: "",
     customer: "",
+    noFormB1: "",
+    candidateName: "",
     startDate: "",
     endDate: ""
   });
@@ -80,6 +84,8 @@ export default function ExecutiveDashboard() {
     setActiveFilters({
       position: filterPosition,
       customer: filterCustomer,
+      noFormB1: filterNoFormB1,
+      candidateName: filterCandidateName,
       startDate: filterStartDate,
       endDate: filterEndDate
     });
@@ -89,11 +95,15 @@ export default function ExecutiveDashboard() {
   const clearFilters = () => {
     setFilterPosition("");
     setFilterCustomer("");
+    setFilterNoFormB1("");
+    setFilterCandidateName("");
     setFilterStartDate("");
     setFilterEndDate("");
     setActiveFilters({
       position: "",
       customer: "",
+      noFormB1: "",
+      candidateName: "",
       startDate: "",
       endDate: ""
     });
@@ -106,6 +116,12 @@ export default function ExecutiveDashboard() {
       let match = true;
       if (activeFilters.position && job.posisi !== activeFilters.position) match = false;
       if (activeFilters.customer && job.customerId !== activeFilters.customer) match = false;
+      if (activeFilters.noFormB1) {
+        const b1 = (job.noFormB1 || "").toLowerCase();
+        if (!b1.includes(activeFilters.noFormB1.toLowerCase().trim())) {
+          match = false;
+        }
+      }
       
       if (activeFilters.startDate || activeFilters.endDate) {
         const jobDateStr = job.publishedDate || job.tanggalMasuk;
@@ -127,15 +143,37 @@ export default function ExecutiveDashboard() {
           match = false;
         }
       }
+
+      // If candidateName is filtered, ensure this job has at least one matching candidate application
+      if (activeFilters.candidateName && match) {
+        const qCand = activeFilters.candidateName.toLowerCase().trim();
+        const hasMatchingCandidate = applications.some((app) => {
+          if (app.jobId !== job.id) return false;
+          const cand = candidates[app.candidateId];
+          return cand?.fullName?.toLowerCase().includes(qCand);
+        });
+        if (!hasMatchingCandidate) match = false;
+      }
+
       return match;
     });
-  }, [jobs, activeFilters]);
+  }, [jobs, applications, candidates, activeFilters]);
 
   const validJobIds = useMemo(() => new Set(filteredJobs.map(j => j.id)), [filteredJobs]);
 
   const filteredApps = useMemo(() => {
-    return applications.filter(app => validJobIds.has(app.jobId));
-  }, [applications, validJobIds]);
+    return applications.filter(app => {
+      if (!validJobIds.has(app.jobId)) return false;
+      if (activeFilters.candidateName) {
+        const cand = candidates[app.candidateId];
+        const name = (cand?.fullName || "").toLowerCase();
+        if (!name.includes(activeFilters.candidateName.toLowerCase().trim())) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [applications, validJobIds, activeFilters.candidateName, candidates]);
 
   // ── Summary Stats ──
   const summaryData = useMemo(() => {
@@ -279,7 +317,7 @@ export default function ExecutiveDashboard() {
           >
             <Filter className="w-4 h-4" /> 
             Filters
-            {(activeFilters.position || activeFilters.customer || activeFilters.startDate || activeFilters.endDate) && (
+            {(activeFilters.position || activeFilters.customer || activeFilters.noFormB1 || activeFilters.candidateName || activeFilters.startDate || activeFilters.endDate) && (
               <span className="flex h-2 w-2 rounded-full bg-primary relative -top-1 -right-1"></span>
             )}
           </button>
@@ -410,6 +448,28 @@ export default function ExecutiveDashboard() {
             </div>
             
             <div className="p-6 space-y-5">
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Form B1</label>
+                <input
+                  type="text"
+                  placeholder="Cari No. Form B1 (cth: B1/DPP/...)"
+                  value={filterNoFormB1}
+                  onChange={(e) => setFilterNoFormB1(e.target.value)}
+                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">Nama Kandidat</label>
+                <input
+                  type="text"
+                  placeholder="Cari nama lengkap kandidat..."
+                  value={filterCandidateName}
+                  onChange={(e) => setFilterCandidateName(e.target.value)}
+                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                />
+              </div>
+
               <div>
                 <label className="block text-sm font-semibold text-black mb-1.5">Posisi Job</label>
                 <SearchableSelect

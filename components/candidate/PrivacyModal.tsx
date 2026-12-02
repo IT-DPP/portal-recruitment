@@ -1,52 +1,111 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ShieldCheck, X } from "lucide-react";
+import { ShieldCheck, CheckCircle2, Lock, FileText, ArrowRight } from "lucide-react";
+import { useSession } from "next-auth/react";
 
 export default function PrivacyModal() {
+  const { data: session, status } = useSession();
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => {
-    // Mengecek apakah kandidat baru saja login
-    const shouldShow = sessionStorage.getItem("showPrivacyModal");
-    if (shouldShow === "true") {
+    if (status === "loading") return;
+
+    // Triggered when candidate logs in or visits candidate dashboard without prior acknowledgement in this session
+    const shouldShowExplicit = sessionStorage.getItem("showPrivacyModal") === "true";
+    const userId = (session?.user as any)?.id;
+    const sessionConsentKey = userId ? `dpp_privacy_acknowledged_${userId}` : "dpp_privacy_acknowledged_guest";
+    const alreadyAcknowledged = sessionStorage.getItem(sessionConsentKey) === "true";
+
+    if (shouldShowExplicit || (!alreadyAcknowledged && session?.user)) {
       setIsOpen(true);
-      // Hapus flag agar modal tidak muncul lagi pada saat refresh
-      sessionStorage.removeItem("showPrivacyModal");
+      if (shouldShowExplicit) {
+        sessionStorage.removeItem("showPrivacyModal");
+      }
     }
-  }, []);
+  }, [session, status]);
+
+  const handleAcknowledge = () => {
+    const userId = (session?.user as any)?.id;
+    const sessionConsentKey = userId ? `dpp_privacy_acknowledged_${userId}` : "dpp_privacy_acknowledged_guest";
+    sessionStorage.setItem(sessionConsentKey, "true");
+    setIsOpen(false);
+  };
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-300">
-        <div className="p-6 text-center relative">
-          <button 
-            onClick={() => setIsOpen(false)}
-            className="absolute top-4 right-4 p-1.5 text-on-surface-variant hover:bg-surface-container hover:text-black rounded-lg transition-colors outline-none focus:ring-2 focus:ring-primary/20"
-          >
-            <X className="w-5 h-5" />
-          </button>
-          
-          <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4 mt-2 ring-8 ring-blue-50/50">
-            <ShieldCheck className="w-8 h-8" />
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm animate-in fade-in duration-300"
+    >
+      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-300">
+        {/* Header Ribbon */}
+        <div className="bg-linear-to-r from-[#0A2540] to-[#12365C] p-6 text-white relative">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0 text-white shadow-sm">
+              <ShieldCheck className="w-7 h-7 text-emerald-400" />
+            </div>
+            <div>
+              <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold tracking-wider uppercase mb-1">
+                Kepatuhan UU PDP No. 27 / 2022
+              </span>
+              <h3 className="text-lg font-bold text-white tracking-tight leading-snug">
+                Pemberitahuan Privasi & Pelindungan Data
+              </h3>
+            </div>
           </div>
-          
-          <h3 className="text-xl font-extrabold text-black mb-3 tracking-tight">
-            Komitmen Privasi & Keamanan Data
-          </h3>
-          
-          <p className="text-sm text-on-surface-variant leading-relaxed mb-6">
-            Informasi dan data pribadi Anda dijamin aman. Kami memastikan bahwa seluruh data yang Anda unggah <strong>hanya digunakan secara eksklusif untuk keperluan proses rekrutmen</strong> dan tidak akan dibagikan kepada pihak yang tidak berkepentingan.
+        </div>
+
+        {/* Content Body */}
+        <div className="p-6 space-y-4">
+          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+            Selamat datang di Portal Rekrutmen <strong>PT Dian Pandu Pratama</strong>. Untuk menjamin transparansi serta kenyamanan Anda selama proses seleksi, kami sampaikan ketentuan pemanfaatan data pribadi Anda:
           </p>
-          
-          <button
-            onClick={() => setIsOpen(false)}
-            className="w-full py-3 bg-primary text-white font-bold rounded-xl hover:bg-primary-container transition-all active:scale-[0.98] shadow-sm outline-none focus:ring-4 focus:ring-primary/20"
-          >
-            Saya Mengerti
-          </button>
+
+          <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs text-slate-700">
+            <div className="flex items-start gap-3">
+              <div className="w-5 h-5 rounded-md bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              </div>
+              <div className="flex-1 leading-relaxed">
+                <strong className="text-slate-900">Eksklusif untuk Keperluan Rekrutmen:</strong> Seluruh data identitas (NIK, KK), riwayat pendidikan, dan berkas lamaran yang Anda unggah <strong>hanya digunakan semata-mata untuk verifikasi kualifikasi dan proses seleksi kerja</strong> di PT Dian Pandu Pratama beserta mitra operasional resmi.
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <div className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center shrink-0 mt-0.5">
+                <Lock className="w-3.5 h-3.5" />
+              </div>
+              <div className="flex-1 leading-relaxed">
+                <strong className="text-slate-900">Keamanan & Enkripsi Data:</strong> Data pribadi yang tersimpan diproteksi dengan enkripsi bertingkat sesuai standar industri perbankan & tata kelola data rekrutmen.
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <div className="w-5 h-5 rounded-md bg-slate-200 text-slate-800 flex items-center justify-center shrink-0 mt-0.5">
+                <FileText className="w-3.5 h-3.5" />
+              </div>
+              <div className="flex-1 leading-relaxed">
+                <strong className="text-slate-900">Bebas Pungutan Biaya & Bebas Komersialisasi:</strong> Proses seleksi rekrutmen tidak dipungut biaya apapun (Gratis). Data Anda tidak akan dibagikan atau diperjualbelikan kepada pihak ketiga manapun.
+              </div>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-500 italic">
+            Dengan melanjutkan akses ke akun kandidat Anda, Anda menyetujui pemrosesan data di atas demi kelancaran proses rekrutmen.
+          </p>
+
+          <div className="pt-2">
+            <button
+              onClick={handleAcknowledge}
+              className="w-full py-3 px-4 bg-primary hover:bg-primary-hover text-white text-sm font-bold rounded-xl transition-all shadow-md active:scale-[0.99] flex items-center justify-center gap-2"
+            >
+              <span>Saya Memahami &amp; Menyetujui</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
     </div>

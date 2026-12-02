@@ -451,14 +451,14 @@ export default function Sidebar({
         <button
           type="button"
           onClick={handleLogout}
-          className={`w-full flex items-center px-3 py-2.5 rounded-md text-status-error hover:bg-red-50/70 border border-transparent hover:border-red-200 transition-colors duration-200 focus:outline-none cursor-pointer ${
+          className={`w-full flex items-center px-3 py-2.5 rounded-md text-slate-600 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200 transition-colors duration-200 focus:outline-none cursor-pointer group ${
             isCollapsed ? "justify-center" : ""
           }`}
           title={isCollapsed ? "Sign Out" : undefined}
         >
-          <LogOut className={`w-5 h-5 shrink-0 text-primary ${isCollapsed ? "" : "mr-3"}`} />
+          <LogOut className={`w-5 h-5 shrink-0 text-slate-500 group-hover:text-red-600 ${isCollapsed ? "" : "mr-3"}`} />
           {!isCollapsed && (
-            <span className="font-sans text-xs font-bold text-primary">Sign Out</span>
+            <span className="font-sans text-xs font-semibold group-hover:text-red-600">Sign Out</span>
           )}
         </button>
       </div>

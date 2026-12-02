@@ -49,6 +49,7 @@ function LoginFormContent() {
       if (userRole === "ADMIN" || userRole === "RECRUITER") {
         router.push("/dashboard");
       } else {
+        sessionStorage.setItem("showPrivacyModal", "true");
         router.push("/candidate/jobs");
       }
     }
@@ -77,6 +78,7 @@ function LoginFormContent() {
         if (role === "ADMIN" || role === "RECRUITER") {
           router.push("/dashboard");
         } else {
+          sessionStorage.setItem("showPrivacyModal", "true");
           router.push("/candidate/jobs");
         }
       }

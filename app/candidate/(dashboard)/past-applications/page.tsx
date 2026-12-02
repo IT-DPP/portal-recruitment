@@ -37,7 +37,7 @@ export default async function CandidateHistoryApplicationPage() {
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
       <div>
-        <h2 className="text-2xl font-bold text-primary tracking-tight">History Application</h2>
+        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">History Application</h2>
         <p className="text-sm text-on-surface-variant mt-1">
           Daftar riwayat proses lamaran pekerjaan yang telah selesai, ditutup, atau dinyatakan tidak lolos seleksi.
         </p>

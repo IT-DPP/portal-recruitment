@@ -31,7 +31,7 @@ export default async function CandidateJobsPage({ searchParams }: { searchParams
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-primary tracking-tight">Job Openings</h2>
+        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Job Openings</h2>
         <p className="text-sm text-on-surface-variant mt-1">
           Explore and apply for open positions.
         </p>
