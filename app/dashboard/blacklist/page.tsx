@@ -1,13 +1,23 @@
 "use client";
 
-import React, { useState, useEffect, useTransition } from "react";
-import { Search, User as UserIcon, UserX, X, Loader2 } from "lucide-react";
+import React, { useState, useEffect, useTransition, useMemo } from "react";
+import { Search, Filter, User as UserIcon, UserX, X, Loader2 } from "lucide-react";
 import { getPaginatedBlacklistedCandidates } from "@/app/actions/job";
 import PaginationBar from "@/components/ui/PaginationBar";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 import { useDebounce } from "@/hooks/useDebounce";
+
+interface BlacklistJobOption {
+  id: string;
+  noRegistrasi: string;
+  noFormB1?: string;
+  positionName?: string;
+}
 
 export default function BlacklistedCandidatesPage() {
   const [blacklistedProfiles, setBlacklistedProfiles] = useState<any[]>([]);
+  const [positions, setPositions] = useState<string[]>([]);
+  const [allJobs, setAllJobs] = useState<BlacklistJobOption[]>([]);
   const [pagination, setPagination] = useState({
     totalItems: 0,
     totalPages: 1,
@@ -15,9 +25,22 @@ export default function BlacklistedCandidatesPage() {
     limit: 10,
   });
   
-  // Search
+  // Search & Filters
   const [searchInput, setSearchInput] = useState("");
   const debouncedSearch = useDebounce(searchInput, 400);
+
+  const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [filterNoRegistrasi, setFilterNoRegistrasi] = useState("");
+  const [filterPosition, setFilterPosition] = useState("");
+  const [filterNoFormB1, setFilterNoFormB1] = useState("");
+  const [filterBlacklistDate, setFilterBlacklistDate] = useState("");
+
+  const [activeFilters, setActiveFilters] = useState({
+    noRegistrasi: "",
+    position: "",
+    noFormB1: "",
+    blacklistDate: "",
+  });
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -30,16 +53,145 @@ export default function BlacklistedCandidatesPage() {
         page: currentPage,
         limit: itemsPerPage,
         search: debouncedSearch,
+        noRegistrasi: activeFilters.noRegistrasi,
+        position: activeFilters.position,
+        noFormB1: activeFilters.noFormB1,
+        blacklistDate: activeFilters.blacklistDate,
       });
 
       if (res.success && res.data) {
         setBlacklistedProfiles(res.data);
+        if (res.allPositions) {
+          setPositions(res.allPositions);
+        }
+        if (res.allJobs) {
+          setAllJobs(res.allJobs);
+        }
         if (res.pagination) {
           setPagination(res.pagination);
         }
       }
     });
-  }, [currentPage, itemsPerPage, debouncedSearch]);
+  }, [currentPage, itemsPerPage, debouncedSearch, activeFilters]);
+
+  const handleNoRegistrasiChange = (val: string) => {
+    setFilterNoRegistrasi(val);
+    if (val) {
+      const matchedJob = allJobs.find((j) => j.noRegistrasi === val);
+      if (matchedJob?.positionName) {
+        setFilterPosition(matchedJob.positionName);
+      }
+    }
+  };
+
+  const handlePositionChange = (val: string) => {
+    setFilterPosition(val);
+    if (!val) {
+      setFilterNoRegistrasi("");
+      return;
+    }
+    if (filterNoRegistrasi) {
+      const matchedJob = allJobs.find((j) => j.noRegistrasi === filterNoRegistrasi);
+      if (!matchedJob || matchedJob.positionName !== val) {
+        setFilterNoRegistrasi("");
+      }
+    }
+  };
+
+  const noRegistrasiSelectOptions = useMemo(() => {
+    const sourceJobs = filterPosition
+      ? allJobs.filter((j) => j.positionName === filterPosition)
+      : allJobs;
+
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Registrasi" },
+    ];
+    sourceJobs.forEach((j) => {
+      if (j.noRegistrasi && !seen.has(j.noRegistrasi)) {
+        seen.add(j.noRegistrasi);
+        opts.push({
+          value: j.noRegistrasi,
+          label: j.noRegistrasi,
+          subLabel: j.positionName || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [allJobs, filterPosition]);
+
+  const positionSelectOptions = useMemo(() => {
+    if (filterNoRegistrasi) {
+      const matchedPositions = Array.from(
+        new Set(
+          allJobs
+            .filter((j) => j.noRegistrasi === filterNoRegistrasi && j.positionName)
+            .map((j) => j.positionName as string)
+        )
+      ).sort();
+      return [
+        { value: "", label: "Semua Posisi" },
+        ...matchedPositions.map((pos) => ({ value: pos, label: pos })),
+      ];
+    }
+
+    return [
+      { value: "", label: "Semua Posisi" },
+      ...positions.map((pos) => ({ value: pos, label: pos })),
+    ];
+  }, [allJobs, positions, filterNoRegistrasi]);
+
+  const noFormB1SelectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Form B1" },
+    ];
+    allJobs.forEach((j) => {
+      const b1 = (j.noFormB1 || "").trim();
+      if (b1 && !seen.has(b1)) {
+        seen.add(b1);
+        opts.push({
+          value: b1,
+          label: b1,
+          subLabel: [j.noRegistrasi, j.positionName].filter(Boolean).join(" • ") || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [allJobs]);
+
+  const handleApplyFilter = () => {
+    setActiveFilters({
+      noRegistrasi: filterNoRegistrasi,
+      position: filterPosition,
+      noFormB1: filterNoFormB1,
+      blacklistDate: filterBlacklistDate,
+    });
+    setCurrentPage(1);
+    setIsFilterModalOpen(false);
+  };
+
+  const clearFilters = () => {
+    setFilterNoRegistrasi("");
+    setFilterPosition("");
+    setFilterNoFormB1("");
+    setFilterBlacklistDate("");
+    setActiveFilters({
+      noRegistrasi: "",
+      position: "",
+      noFormB1: "",
+      blacklistDate: "",
+    });
+    setCurrentPage(1);
+    setIsFilterModalOpen(false);
+  };
+
+  const hasActiveFilters = Boolean(
+    activeFilters.noRegistrasi ||
+    activeFilters.position ||
+    activeFilters.noFormB1 ||
+    activeFilters.blacklistDate
+  );
 
   return (
     <div className="w-full min-w-0 space-y-6 pb-12 flex flex-col h-[calc(100vh-100px)]">
@@ -53,8 +205,8 @@ export default function BlacklistedCandidatesPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3 min-w-0 w-full lg:w-auto">
-          <div className="relative min-w-0 flex-1 max-w-sm">
+        <div className="flex flex-col sm:flex-row items-center gap-3 min-w-0 w-full lg:w-auto shrink-0">
+          <div className="relative min-w-0 flex-1 w-full sm:w-auto sm:max-w-xs">
             <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" />
             <input
               type="text"
@@ -79,6 +231,21 @@ export default function BlacklistedCandidatesPage() {
               </button>
             )}
           </div>
+
+          <button
+            onClick={() => setIsFilterModalOpen(true)}
+            className={`px-4 py-2 border rounded-xl text-sm font-semibold transition-colors flex items-center gap-2 shrink-0 ${
+              hasActiveFilters
+                ? "bg-primary text-white border-primary shadow-xs"
+                : "bg-white border-outline-variant text-on-surface hover:bg-surface-container-low shadow-2xs"
+            }`}
+          >
+            <Filter className="w-4 h-4" />
+            <span>Filter</span>
+            {hasActiveFilters && (
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            )}
+          </button>
         </div>
       </div>
 
@@ -177,6 +344,88 @@ export default function BlacklistedCandidatesPage() {
           isLoading={isPending}
         />
       </div>
+
+      {/* Filter Modal */}
+      {isFilterModalOpen && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex justify-center items-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="p-5 border-b border-table-border flex justify-between items-center bg-surface-container-lowest">
+              <h3 className="text-lg font-bold text-on-surface flex items-center gap-2">
+                <Filter className="w-5 h-5 text-primary" /> Filter Blacklisted Candidates
+              </h3>
+              <button
+                onClick={() => setIsFilterModalOpen(false)}
+                className="p-1.5 text-on-surface-variant hover:bg-surface-container hover:text-black rounded-lg transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5 max-h-[70vh] overflow-y-auto">
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Registrasi</label>
+                <SearchableSelect
+                  options={noRegistrasiSelectOptions}
+                  value={filterNoRegistrasi}
+                  onChange={handleNoRegistrasiChange}
+                  placeholder="Semua No. Registrasi"
+                  searchPlaceholder="Cari No. Registrasi atau posisi..."
+                  debounceMs={250}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">Posisi Job</label>
+                <SearchableSelect
+                  options={positionSelectOptions}
+                  value={filterPosition}
+                  onChange={handlePositionChange}
+                  placeholder="Semua Posisi"
+                  searchPlaceholder="Cari nama posisi job..."
+                  debounceMs={250}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Form B1</label>
+                <SearchableSelect
+                  options={noFormB1SelectOptions}
+                  value={filterNoFormB1}
+                  onChange={(val) => setFilterNoFormB1(val)}
+                  placeholder="Semua No. Form B1"
+                  searchPlaceholder="Cari No. Form B1 (cth: B1/DPP/...)..."
+                  debounceMs={250}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">Tanggal Blacklist</label>
+                <input
+                  type="date"
+                  value={filterBlacklistDate}
+                  onChange={(e) => setFilterBlacklistDate(e.target.value)}
+                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="p-5 border-t border-table-border bg-surface-container-lowest flex justify-end gap-3">
+              <button
+                onClick={clearFilters}
+                className="px-5 py-2.5 text-sm font-semibold text-on-surface hover:bg-surface-container-low rounded-xl transition-colors"
+              >
+                Clear Filters
+              </button>
+              <button
+                onClick={handleApplyFilter}
+                className="px-5 py-2.5 bg-primary text-white text-sm font-semibold rounded-xl hover:bg-primary-container transition-colors shadow-sm"
+              >
+                Apply Filters
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

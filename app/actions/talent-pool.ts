@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireStaffSession } from "@/lib/auth-guard";
 import { recordAuditLog } from "@/lib/audit-log";
 import { encryptField, decryptField, hashField, normalizeCandidateProfile } from "@/lib/crypto";
+import { deleteS3Object } from "@/lib/s3";
 import { v4 as uuidv4 } from "uuid";
 
 export interface TalentPoolCandidateInput {
@@ -65,39 +66,109 @@ function checkProfileCompleteness(data: {
 /**
  * Helper untuk sinkronisasi dokumen upload ke tabel CandidateDocument
  */
-async function syncCandidateDocuments(candidateProfileId: string, data: TalentPoolCandidateInput) {
+async function syncCandidateDocuments(
+  candidateProfileId: string,
+  data: TalentPoolCandidateInput,
+  isUpdate = false
+) {
   const docFields = [
-    { key: "fileCv", type: "cv" },
-    { key: "fileIjazah", type: "ijazah" },
-    { key: "fileKtp", type: "ktp" },
-    { key: "fileKk", type: "kk" },
-    { key: "fileSertifikat", type: "sertifikat" },
-    { key: "filePhoto", type: "photo" },
-  ];
+    { key: "fileCv", type: "cv", aliases: ["cv", "curriculum vitae"] },
+    { key: "fileIjazah", type: "ijazah", aliases: ["ijazah", "ijazah terakhir"] },
+    { key: "fileKtp", type: "ktp", aliases: ["ktp", "kartu tanda penduduk"] },
+    { key: "fileKk", type: "kk", aliases: ["kk", "kartu keluarga"] },
+    {
+      key: "fileSertifikat",
+      type: "sertifikat",
+      aliases: ["sertifikat", "sertifikat bnsp", "sertifikat pendukung", "certificate"],
+    },
+    { key: "filePhoto", type: "photo", aliases: ["photo", "pas foto", "pas photo", "foto"] },
+  ] as const;
 
-  for (const { key, type } of docFields) {
+  const existingDocs = await prisma.candidateDocument.findMany({
+    where: { candidateProfileId },
+  });
+
+  for (const { key, type, aliases } of docFields) {
+    if (!(key in data)) continue;
+
     const docData = (data as any)[key];
-    if (docData && typeof docData === "object") {
-      const fileUrl = docData.url || docData.fileUrl || (docData.base64 ? docData.base64 : "") || (docData.objectKey ? `/api/file?key=${encodeURIComponent(docData.objectKey)}` : "");
-      const objectKey = docData.objectKey || `talent-pool/${candidateProfileId}/${type}-${uuidv4()}`;
+    const matchingExisting = existingDocs.filter((d) =>
+      (aliases as readonly string[]).includes((d.documentType || "").toLowerCase().trim())
+    );
 
-      if (fileUrl) {
-        // Hapus dokumen lama dengan tipe yang sama
+    // Jika user secara eksplisit menghapus dokumen di form edit (nilai null)
+    if (docData === null) {
+      if (isUpdate && matchingExisting.length > 0) {
+        for (const oldDoc of matchingExisting) {
+          if (oldDoc.objectKey && !oldDoc.objectKey.startsWith("seed/")) {
+            try {
+              await deleteS3Object(oldDoc.objectKey);
+            } catch (e) {
+              console.warn("Gagal menghapus objek S3 lama:", oldDoc.objectKey, e);
+            }
+          }
+        }
         await prisma.candidateDocument.deleteMany({
           where: {
-            candidateProfileId,
-            documentType: type,
+            id: { in: matchingExisting.map((d) => d.id) },
           },
         });
+      }
+      continue;
+    }
 
-        // Simpan dokumen baru
+    if (docData && typeof docData === "object") {
+      const objectKey = docData.objectKey || null;
+      const fileUrl =
+        (objectKey ? `/api/file?key=${encodeURIComponent(objectKey)}` : "") ||
+        docData.url ||
+        docData.fileUrl ||
+        (docData.base64 ? docData.base64 : "");
+
+      if (fileUrl) {
+        const finalObjectKey = objectKey || `talent-pool/${candidateProfileId}/${type}-${uuidv4()}`;
+        const mimeType =
+          docData.type ||
+          docData.mimeType ||
+          (finalObjectKey.toLowerCase().endsWith(".png")
+            ? "image/png"
+            : finalObjectKey.toLowerCase().endsWith(".jpg") || finalObjectKey.toLowerCase().endsWith(".jpeg")
+            ? "image/jpeg"
+            : "application/pdf");
+
+        // Bersihkan file S3 lama apabila diganti dengan objectKey baru yang berbeda
+        for (const oldDoc of matchingExisting) {
+          if (
+            oldDoc.objectKey &&
+            oldDoc.objectKey !== finalObjectKey &&
+            !oldDoc.objectKey.startsWith("seed/")
+          ) {
+            try {
+              await deleteS3Object(oldDoc.objectKey);
+            } catch (e) {
+              console.warn("Gagal menghapus objek S3 lama saat replace:", oldDoc.objectKey, e);
+            }
+          }
+        }
+
+        // Hapus semua dokumen lama dengan tipe/alias yang sama agar tidak bentrok
+        if (matchingExisting.length > 0) {
+          await prisma.candidateDocument.deleteMany({
+            where: {
+              id: { in: matchingExisting.map((d) => d.id) },
+            },
+          });
+        }
+
+        // Simpan dokumen baru dengan tipe kanonik
         await prisma.candidateDocument.create({
           data: {
             candidateProfileId,
             documentType: type,
             fileUrl,
-            objectKey,
-            mimeType: docData.type || "application/pdf",
+            objectKey: finalObjectKey,
+            mimeType,
+            sizeBytes: typeof docData.sizeBytes === "number" ? docData.sizeBytes : undefined,
           },
         });
       }
@@ -496,8 +567,8 @@ export async function updateTalentPoolCandidate(
       });
     });
 
-    // Simpan dokumen jika ada
-    await syncCandidateDocuments(candidateProfileId, data);
+    // Simpan atau perbarui dokumen (termasuk penghapusan / penggantian)
+    await syncCandidateDocuments(candidateProfileId, data, true);
 
     // Audit log
     await recordAuditLog({
@@ -514,6 +585,7 @@ export async function updateTalentPoolCandidate(
     });
 
     revalidatePath("/dashboard/talent-pool");
+    revalidatePath(`/dashboard/talent-pool/${candidateProfileId}/edit`);
 
     return {
       success: true,

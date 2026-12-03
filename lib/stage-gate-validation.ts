@@ -14,6 +14,13 @@ export interface StageGateValidationResult {
   error?: string;
 }
 
+export interface StageGateTransitionOptions {
+  /** Apakah lowongan mensyaratkan tahap Test Skill (stage_4). Default true. */
+  requiresSkillTest?: boolean;
+  /** ID stage berikutnya yang sah secara berurutan pada timeline lowongan ini (atau "Hired" jika stage terakhir). */
+  allowedNextStageId?: string | null;
+}
+
 /**
  * Validasi transisi tahapan seleksi kandidat.
  *
@@ -22,19 +29,55 @@ export interface StageGateValidationResult {
  * @param currentStageOrder Indeks urutan stage asal (orderIndex)
  * @param targetStageOrder Indeks urutan stage tujuan (orderIndex)
  * @param rawStageData JSON stageData aplikasi kandidat
+ * @param options Opsi konteks lowongan (requiresSkillTest, allowedNextStageId)
  */
 export function validateStageGateTransition(
   currentStageId: string,
   targetStageId: string,
   currentStageOrder: number,
   targetStageOrder: number,
-  rawStageData: any
+  rawStageData: any,
+  options?: StageGateTransitionOptions
 ): StageGateValidationResult {
   // Rejecting candidate is always permitted from any stage
   if (targetStageId === "Rejected") return { valid: true };
 
   // Moving backwards to an earlier stage or staying in the same stage is allowed
   if (targetStageOrder <= currentStageOrder) return { valid: true };
+
+  // Sequential Progression Enforcement: Kandidat dilarang melompati tahapan (skip stage)
+  if (options?.allowedNextStageId) {
+    if (targetStageId !== options.allowedNextStageId) {
+      return {
+        valid: false,
+        error:
+          "Validasi Gagal: Kandidat tidak dapat melompati tahapan seleksi. Pindahkan kandidat secara berurutan ke tahap berikutnya terlebih dahulu.",
+      };
+    }
+  } else {
+    if (targetStageId === "Hired") {
+      if (currentStageId !== "stage_10" && currentStageOrder < 10) {
+        return {
+          valid: false,
+          error:
+            "Validasi Gagal: Kandidat tidak dapat langsung dipindahkan ke status Hired sebelum menyelesaikan seluruh tahapan seleksi secara berurutan.",
+        };
+      }
+    } else {
+      const isSkippingOptionalSkillTest =
+        currentStageId === "stage_3" &&
+        targetStageId === "stage_5" &&
+        options?.requiresSkillTest === false;
+
+      if (!isSkippingOptionalSkillTest && targetStageOrder > currentStageOrder + 1) {
+        return {
+          valid: false,
+          error:
+            "Validasi Gagal: Kandidat tidak dapat melompati tahapan seleksi. Pindahkan kandidat secara berurutan ke tahap berikutnya terlebih dahulu.",
+        };
+      }
+    }
+  }
 
   let sd: any = {};
   if (rawStageData) {

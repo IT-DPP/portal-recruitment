@@ -18,6 +18,8 @@ export default async function TalentPoolPage() {
   return (
     <TalentPoolClient
       initialCandidates={result.success ? result.data : []}
+      initialJobs={result.success ? result.allJobs : []}
+      initialPositions={result.success ? result.allPositions : []}
       initialPagination={
         result.success
           ? result.pagination

@@ -30,19 +30,24 @@ export default function FileUpload({
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const maxSizeLabel =
+    maxSizeKB >= 1024
+      ? `${Number((maxSizeKB / 1024).toFixed(1))}MB`
+      : `${maxSizeKB}KB`;
+
   const handleFile = (file: File) => {
     setError("");
     
     // Validate size
     if (file.size > maxSizeKB * 1024) {
-      setError(`File size exceeds ${maxSizeKB}KB limit (Development Mode).`);
+      setError(`Ukuran file melebihi batas maksimal ${maxSizeLabel}.`);
       return;
     }
 
     // Validate type
     const validTypes = ["application/pdf", "image/png", "image/jpeg", "image/jpg"];
     if (!validTypes.includes(file.type)) {
-      setError("Invalid file format. Please upload PDF, PNG, or JPG.");
+      setError("Format file tidak valid. Harap unggah PDF, PNG, atau JPG.");
       return;
     }
 
@@ -99,7 +104,7 @@ export default function FileUpload({
     fileInputRef.current?.click();
   };
 
-  const isImage = value?.type.startsWith("image/");
+  const isImage = Boolean(value?.type?.startsWith("image/"));
 
   return (
     <div className="space-y-2">
@@ -126,7 +131,9 @@ export default function FileUpload({
             type="file"
             ref={fileInputRef}
             onChange={(e) => {
-              if (e.target.files?.[0]) handleFile(e.target.files[0]);
+              const selected = e.target.files?.[0];
+              if (selected) handleFile(selected);
+              e.target.value = "";
             }}
             accept={accept}
             className="hidden"
@@ -135,7 +142,7 @@ export default function FileUpload({
             <UploadCloud className="w-5 h-5 text-primary" />
           </div>
           <p className="text-sm font-semibold text-on-surface mb-1">Click to upload or drag & drop</p>
-          <p className="text-xs text-on-surface-variant">PDF, PNG, JPG (Max. {maxSizeKB}KB)</p>
+          <p className="text-xs text-on-surface-variant">PDF, PNG, JPG (Max. {maxSizeLabel})</p>
         </div>
       ) : (
         <div className="relative border border-outline-variant rounded-xl p-4 bg-white shadow-sm flex items-start gap-4">
@@ -149,7 +156,9 @@ export default function FileUpload({
           </div>
           <div className="flex-1 min-w-0 pr-24">
             <p className="text-sm font-semibold text-on-surface truncate">{value.name}</p>
-            <p className="text-xs text-status-success font-bold mt-1">Uploaded successfully</p>
+            <p className="text-xs text-status-success font-bold mt-1">
+              {value.file ? "Siap disimpan (File baru)" : "Uploaded successfully"}
+            </p>
           </div>
           <div className="absolute top-3 right-3 flex items-center gap-1">
             <button
@@ -182,7 +191,9 @@ export default function FileUpload({
               type="file"
               ref={fileInputRef}
               onChange={(e) => {
-                if (e.target.files?.[0]) handleFile(e.target.files[0]);
+                const selected = e.target.files?.[0];
+                if (selected) handleFile(selected);
+                e.target.value = "";
               }}
               accept={accept}
               className="hidden"

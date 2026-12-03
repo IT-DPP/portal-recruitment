@@ -165,3 +165,77 @@ test("Stage Gate Validation — Universal Permissions (Reject & Move Backward)",
   const backwardRes = validateStageGateTransition("stage_3", "stage_2", 3, 2, {});
   assert.equal(backwardRes.valid, true);
 });
+
+test("Stage Gate Validation — Sequential Progression (No Stage Skipping)", () => {
+  // Cannot jump from CV Screening (stage_1) to Psikotes (stage_3) or PKWT (stage_10) even if approved
+  const jumpFromScreening = validateStageGateTransition(
+    "stage_1",
+    "stage_3",
+    1,
+    3,
+    { bnspValidation: { isApproved: true } }
+  );
+  assert.equal(jumpFromScreening.valid, false);
+  assert.ok(jumpFromScreening.error?.includes("melompati tahapan"));
+
+  // Cannot jump from CV Screening (stage_1) straight to Hired
+  const jumpToHired = validateStageGateTransition(
+    "stage_1",
+    "Hired",
+    1,
+    999,
+    { bnspValidation: { isApproved: true } }
+  );
+  assert.equal(jumpToHired.valid, false);
+
+  // Cannot jump from Interview HR (stage_2) to Interview User (stage_5) even if HR Interview is complete
+  const jumpFromHr = validateStageGateTransition(
+    "stage_2",
+    "stage_5",
+    2,
+    5,
+    {
+      hrInterview: {
+        date: "2026-04-01",
+        result: "Lulus",
+        feedback: "Bagus",
+        file: { name: "hr.pdf" },
+      },
+    }
+  );
+  assert.equal(jumpFromHr.valid, false);
+
+  // Allowed to move from stage_3 to stage_5 ONLY when job does not require skill test (stage_4)
+  const skipOptionalSkillAllowed = validateStageGateTransition(
+    "stage_3",
+    "stage_5",
+    3,
+    5,
+    {
+      psikotes: {
+        date: "2026-04-02",
+        result: "Disarankan",
+        file: { name: "psikotes.pdf" },
+      },
+    },
+    { requiresSkillTest: false, allowedNextStageId: "stage_5" }
+  );
+  assert.equal(skipOptionalSkillAllowed.valid, true);
+
+  // Blocked from stage_3 to stage_5 when job requires skill test (stage_4)
+  const skipRequiredSkillBlocked = validateStageGateTransition(
+    "stage_3",
+    "stage_5",
+    3,
+    5,
+    {
+      psikotes: {
+        date: "2026-04-02",
+        result: "Disarankan",
+        file: { name: "psikotes.pdf" },
+      },
+    },
+    { requiresSkillTest: true, allowedNextStageId: "stage_4" }
+  );
+  assert.equal(skipRequiredSkillBlocked.valid, false);
+});

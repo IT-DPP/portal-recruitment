@@ -209,12 +209,12 @@ export async function getExecutiveDashboardData() {
         };
       }
 
-      // Map current stage: REJECTED -> "Rejected", HIRED -> "stage_7"
+      // Map current stage: REJECTED -> "Rejected", HIRED -> "stage_10" (PKWT)
       let currentStage = a.currentStageId || "stage_1";
       if (a.status === "REJECTED") {
         currentStage = "Rejected";
       } else if (a.status === "HIRED") {
-        currentStage = "stage_7";
+        currentStage = "stage_10";
       }
 
       return {
@@ -229,7 +229,7 @@ export async function getExecutiveDashboardData() {
             (h.stageName === "Rejected"
               ? "Rejected"
               : h.stageName === "Hired"
-              ? "stage_7"
+              ? "stage_10"
               : "stage_1"),
           stageName: h.stageName,
           date: h.date.toISOString(),
@@ -354,7 +354,7 @@ export async function getGeoSourceDashboardData() {
       if (a.status === "REJECTED") {
         currentStage = "Rejected";
       } else if (a.status === "HIRED") {
-        currentStage = "stage_7";
+        currentStage = "stage_10";
       }
 
       return {

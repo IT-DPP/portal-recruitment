@@ -1602,38 +1602,104 @@ export const generatePdfFromElement = async (
       windowWidth: 794,
     });
 
-    const imgData = canvas.toDataURL("image/png");
-    if (!imgData || imgData === "data:,") {
+    if (!canvas || canvas.width === 0 || canvas.height === 0) {
       throw new Error("Gagal mengambil snapshot canvas dokumen.");
     }
 
-    const pdf = new jsPDFClass({
-      orientation: "portrait",
-      unit: "mm",
-      format: "a4",
-    });
+    // Batas maksimal file PDF hasil generate: 2 MB (dengan margin aman 1.95 MB)
+    const MAX_PDF_BYTES = Math.floor(1.95 * 1024 * 1024);
 
-    const pdfWidth = pdf.internal.pageSize.getWidth();
-    const pdfHeight = pdf.internal.pageSize.getHeight();
-    const imgWidth = pdfWidth;
-    const imgHeight = (canvas.height * imgWidth) / canvas.width;
+    // Bangun PDF dengan memotong kanvas per halaman A4 & kompresi JPEG agar ukuran ringkas
+    const buildCompressedPdf = (scaleFactor: number, jpegQuality: number) => {
+      const pdf = new jsPDFClass({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4",
+        compress: true,
+      });
 
-    let heightLeft = imgHeight;
-    let position = 0;
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+      const pageHeightPx = Math.floor((canvas.width * pdfHeight) / pdfWidth);
+      const totalPages = Math.max(1, Math.ceil(canvas.height / pageHeightPx));
 
-    // First Page
-    pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-    heightLeft -= pdfHeight;
+      const pageCanvas = document.createElement("canvas");
+      const pageCtx = pageCanvas.getContext("2d");
+      if (!pageCtx) {
+        throw new Error("Gagal menginisialisasi konteks kanvas halaman PDF.");
+      }
 
-    // Subsequent pages if document height exceeds single A4
-    while (heightLeft > 0) {
-      position = heightLeft - imgHeight;
-      pdf.addPage();
-      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-      heightLeft -= pdfHeight;
+      for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
+        const srcY = pageIdx * pageHeightPx;
+        const sliceHeightPx = Math.min(pageHeightPx, canvas.height - srcY);
+        if (sliceHeightPx <= 0) break;
+
+        const targetW = Math.max(1, Math.round(canvas.width * scaleFactor));
+        const targetH = Math.max(1, Math.round(sliceHeightPx * scaleFactor));
+
+        pageCanvas.width = targetW;
+        pageCanvas.height = targetH;
+
+        pageCtx.fillStyle = "#ffffff";
+        pageCtx.fillRect(0, 0, targetW, targetH);
+        pageCtx.imageSmoothingEnabled = true;
+        pageCtx.imageSmoothingQuality = "high";
+        pageCtx.drawImage(
+          canvas,
+          0,
+          srcY,
+          canvas.width,
+          sliceHeightPx,
+          0,
+          0,
+          targetW,
+          targetH
+        );
+
+        const pageImgData = pageCanvas.toDataURL("image/jpeg", jpegQuality);
+        const renderHeightMm = (sliceHeightPx * pdfWidth) / canvas.width;
+
+        if (pageIdx > 0) {
+          pdf.addPage();
+        }
+        pdf.addImage(
+          pageImgData,
+          "JPEG",
+          0,
+          0,
+          pdfWidth,
+          renderHeightMm,
+          undefined,
+          "FAST"
+        );
+      }
+
+      return pdf;
+    };
+
+    // Profil kompresi bertingkat: mulai dari kualitas paling tajam hingga pasti <= 2 MB
+    const compressionPresets: Array<{ scale: number; quality: number }> = [
+      { scale: 1.0, quality: 0.82 },
+      { scale: 1.0, quality: 0.72 },
+      { scale: 0.85, quality: 0.68 },
+      { scale: 0.75, quality: 0.6 },
+      { scale: 0.65, quality: 0.52 },
+      { scale: 0.55, quality: 0.45 },
+      { scale: 0.45, quality: 0.38 },
+      { scale: 0.38, quality: 0.32 },
+    ];
+
+    let finalPdf: any = null;
+    for (const preset of compressionPresets) {
+      const candidatePdf = buildCompressedPdf(preset.scale, preset.quality);
+      const pdfBlob: Blob = candidatePdf.output("blob");
+      finalPdf = candidatePdf;
+      if (pdfBlob.size <= MAX_PDF_BYTES) {
+        break;
+      }
     }
 
-    pdf.save(`${filename}.pdf`);
+    finalPdf.save(`${filename}.pdf`);
   } catch (error: any) {
     console.error("Error generating PDF:", error);
     alert(`Terjadi kesalahan saat membuat file PDF: ${error?.message || error}`);
@@ -2177,6 +2243,7 @@ export const buildBastStatementLetterPdfBlob = async (
     orientation: "portrait",
     unit: "mm",
     format: "a4",
+    compress: true,
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -2194,7 +2261,7 @@ export const buildBastStatementLetterPdfBlob = async (
       const logoUrl = meta?.logoUrl || "/logo_company.png";
       const logoB64 = await getBase64FromUrl(logoUrl);
       if (logoB64) {
-        pageDoc.addImage(logoB64, "PNG", marginX, 10, 24, 18);
+        pageDoc.addImage(logoB64, "PNG", marginX, 10, 24, 18, "dpp_bast_logo", "FAST");
       }
     } catch (e) {
       console.warn("Logo embedding skipped:", e);

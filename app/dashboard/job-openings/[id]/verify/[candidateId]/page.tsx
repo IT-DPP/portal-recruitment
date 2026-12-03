@@ -581,10 +581,8 @@ export default function AdvancedDocumentVerificationPage({
   const isCandidateHired =
     application.status === "HIRED" ||
     application.currentStageId === "Hired" ||
-    ["stage_8", "stage_9", "stage_10"].includes(application.currentStageId) ||
-    ["training", "induction", "pkwt"].some((n) =>
-      currentStageName.toLowerCase().includes(n),
-    );
+    application.currentStageId === "stage_10" ||
+    currentStageName.toLowerCase().includes("pkwt");
   const isAdministration =
     application.currentStageId === "stage_1" ||
     currentStageName.toLowerCase().includes("administration") ||
@@ -941,7 +939,7 @@ export default function AdvancedDocumentVerificationPage({
     const success = await safeSaveApplications(updatedApp);
     if (success) {
       window.alert("Saved as Draft successfully.");
-      router.push(`/dashboard/job-openings/${job.id}`);
+      router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`);
     }
   };
 
@@ -1137,20 +1135,26 @@ export default function AdvancedDocumentVerificationPage({
         application.id,
         nextStage.stageId,
         isMcu
-          ? "Lolos MCU - Status Hired. Masuk Training."
-          : "Approved to next stage",
+          ? "Lolos MCU - Lanjut ke tahap Training."
+          : isInduction
+            ? "Lolos Induksi - Masuk tahap PKWT (Status Hired)."
+            : "Approved to next stage",
       );
       if (res.success) {
         if (isMcu) {
           window.alert(
-            "Kandidat dinyatakan FIT TO WORK dan resmi HIRED! Melanjutkan ke tahapan Training.",
+            "Kandidat dinyatakan FIT TO WORK dan lolos MCU! Melanjutkan ke tahapan Training.",
+          );
+        } else if (isInduction) {
+          window.alert(
+            "Kandidat lolos tahap Induksi dan resmi berstatus HIRED pada tahap PKWT!",
           );
         } else {
           window.alert(
             `Candidate approved and moved to ${nextStage.stage?.name || nextStage.stageId}.`,
           );
         }
-        router.push(`/dashboard/job-openings/${job.id}`);
+        window.location.reload();
       } else {
         window.alert(res.error || "Gagal menyetujui kandidat.");
       }
@@ -1165,7 +1169,7 @@ export default function AdvancedDocumentVerificationPage({
         window.alert(
           "Seluruh tahapan seleksi dan onboarding selesai! Kandidat resmi menjadi Active Employee.",
         );
-        router.push(`/dashboard/job-openings/${job.id}`);
+        router.push(`/dashboard/job-openings/${job.id}?tab=hired`);
       } else {
         window.alert(res.error || "Gagal menyetujui kandidat.");
       }
@@ -1184,7 +1188,7 @@ export default function AdvancedDocumentVerificationPage({
     if (res.success) {
       window.alert("Kandidat berhasil ditolak (Rejected) dan diarsipkan.");
       setShowRejectModal(false);
-      router.push(`/dashboard/job-openings/${job.id}`);
+      router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`);
     } else {
       window.alert("Gagal menolak kandidat.");
     }
@@ -1208,7 +1212,7 @@ export default function AdvancedDocumentVerificationPage({
       );
       setShowBlacklistModal(false);
       window.alert("Candidate has been blacklisted.");
-      router.push(`/dashboard/job-openings/${job.id}`);
+      router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`);
     } else {
       window.alert("Gagal mem-blacklist kandidat.");
     }
@@ -1296,7 +1300,7 @@ export default function AdvancedDocumentVerificationPage({
     );
     if (res.success) {
       window.alert("All verification approved. Returning to Pipeline.");
-      router.push(`/dashboard/job-openings/${job.id}`);
+      router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`);
     } else {
       window.alert(res.error || "Gagal menyetujui semua tahap.");
     }
@@ -1317,7 +1321,7 @@ export default function AdvancedDocumentVerificationPage({
       window.alert(
         "Penolakan kandidat telah diterima. Lamaran berstatus REJECTED.",
       );
-      router.push(`/dashboard/job-openings/${job.id}`);
+      router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`);
     } else {
       window.alert(res.error || "Gagal memproses penolakan.");
     }
@@ -1909,7 +1913,7 @@ export default function AdvancedDocumentVerificationPage({
       <div className="flex justify-between items-center mb-8 border-b border-table-border pb-4">
         <div className="flex items-center gap-4">
           <button
-            onClick={() => router.push(`/dashboard/job-openings/${job.id}`)}
+            onClick={() => router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`)}
             className="p-2 bg-white border border-table-border rounded-lg hover:bg-surface-container-low transition-colors"
             title="Back to Pipeline"
           >
@@ -2000,7 +2004,7 @@ export default function AdvancedDocumentVerificationPage({
       <div className="mb-6">
         <div className="flex items-center text-sm text-on-surface-variant mb-2">
           <button
-            onClick={() => router.push(`/dashboard/job-openings/${job.id}`)}
+            onClick={() => router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`)}
             className="hover:text-primary transition-colors"
           >
             Verification
@@ -4381,10 +4385,12 @@ export default function AdvancedDocumentVerificationPage({
                   <span className="flex items-center gap-2">
                     <CheckCircle className="w-5 h-5" />{" "}
                     {isMcu
-                      ? "Loloskan MCU & Tetapkan Hired"
-                      : isLastStage || isPkwt
-                        ? "Selesaikan Onboarding PKWT (Hired Selesai)"
-                        : "Approve to Next Stage"}
+                      ? "Loloskan MCU & Lanjut ke Training"
+                      : isInduction
+                        ? "Loloskan Induksi & Tetapkan Hired (PKWT)"
+                        : isLastStage || isPkwt
+                          ? "Selesaikan Onboarding PKWT (Hired Selesai)"
+                          : "Approve to Next Stage"}
                   </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>

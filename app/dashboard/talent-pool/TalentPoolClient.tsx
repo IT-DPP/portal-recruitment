@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useTransition } from "react";
+import React, { useState, useEffect, useTransition, useMemo } from "react";
 import Link from "next/link";
 import {
   Users,
@@ -19,11 +19,21 @@ import {
   Edit3,
 } from "lucide-react";
 import PaginationBar from "@/components/ui/PaginationBar";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 import { useDebounce } from "@/hooks/useDebounce";
 import { getPaginatedTalentPool, bulkAssignCandidatesToJob } from "@/app/actions/job";
 
+interface TalentPoolJobOption {
+  id: string;
+  noRegistrasi: string;
+  noFormB1?: string;
+  positionName?: string;
+}
+
 interface TalentPoolClientProps {
   initialCandidates?: any[];
+  initialJobs?: TalentPoolJobOption[];
+  initialPositions?: string[];
   initialPagination?: {
     totalItems: number;
     totalPages: number;
@@ -35,10 +45,14 @@ interface TalentPoolClientProps {
 
 export default function TalentPoolClient({
   initialCandidates = [],
+  initialJobs = [],
+  initialPositions = [],
   initialPagination = { totalItems: 0, totalPages: 1, currentPage: 1, limit: 10 },
   activeJobs = [],
 }: TalentPoolClientProps) {
   const [candidates, setCandidates] = useState<any[]>(initialCandidates);
+  const [allJobs, setAllJobs] = useState<TalentPoolJobOption[]>(initialJobs);
+  const [positions, setPositions] = useState<string[]>(initialPositions);
   const [pagination, setPagination] = useState(initialPagination);
 
   // Search & Filter state
@@ -46,8 +60,17 @@ export default function TalentPoolClient({
   const debouncedSearch = useDebounce(searchInput, 400);
 
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [filterNoRegistrasi, setFilterNoRegistrasi] = useState("");
+  const [filterPosition, setFilterPosition] = useState("");
+  const [filterNoFormB1, setFilterNoFormB1] = useState("");
   const [filterEducation, setFilterEducation] = useState("");
-  const [activeEducation, setActiveEducation] = useState("");
+
+  const [activeFilters, setActiveFilters] = useState({
+    noRegistrasi: "",
+    position: "",
+    noFormB1: "",
+    education: "",
+  });
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(initialPagination.currentPage || 1);
@@ -77,32 +100,158 @@ export default function TalentPoolClient({
         page: currentPage,
         limit: itemsPerPage,
         search: debouncedSearch,
-        education: activeEducation,
+        education: activeFilters.education,
+        noRegistrasi: activeFilters.noRegistrasi,
+        position: activeFilters.position,
+        noFormB1: activeFilters.noFormB1,
       });
 
       if (res.success && res.data) {
         setCandidates(res.data);
+        if (res.allJobs) {
+          setAllJobs(res.allJobs);
+        }
+        if (res.allPositions) {
+          setPositions(res.allPositions);
+        }
         if (res.pagination) {
           setPagination(res.pagination);
         }
       }
     });
-  }, [currentPage, itemsPerPage, debouncedSearch, activeEducation, hasMounted]);
+  }, [currentPage, itemsPerPage, debouncedSearch, activeFilters, hasMounted]);
+
+  const handleNoRegistrasiChange = (val: string) => {
+    setFilterNoRegistrasi(val);
+    if (val) {
+      const matchedJob = allJobs.find((j) => j.noRegistrasi === val);
+      if (matchedJob?.positionName) {
+        setFilterPosition(matchedJob.positionName);
+      }
+    }
+  };
+
+  const handlePositionChange = (val: string) => {
+    setFilterPosition(val);
+    if (!val) {
+      setFilterNoRegistrasi("");
+      return;
+    }
+    if (filterNoRegistrasi) {
+      const matchedJob = allJobs.find((j) => j.noRegistrasi === filterNoRegistrasi);
+      if (!matchedJob || matchedJob.positionName !== val) {
+        setFilterNoRegistrasi("");
+      }
+    }
+  };
+
+  const noRegistrasiSelectOptions = useMemo(() => {
+    const sourceJobs = filterPosition
+      ? allJobs.filter((j) => j.positionName === filterPosition)
+      : allJobs;
+
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Registrasi" },
+    ];
+    sourceJobs.forEach((j) => {
+      if (j.noRegistrasi && !seen.has(j.noRegistrasi)) {
+        seen.add(j.noRegistrasi);
+        opts.push({
+          value: j.noRegistrasi,
+          label: j.noRegistrasi,
+          subLabel: j.positionName || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [allJobs, filterPosition]);
+
+  const positionSelectOptions = useMemo(() => {
+    if (filterNoRegistrasi) {
+      const matchedPositions = Array.from(
+        new Set(
+          allJobs
+            .filter((j) => j.noRegistrasi === filterNoRegistrasi && j.positionName)
+            .map((j) => j.positionName as string)
+        )
+      ).sort();
+      return [
+        { value: "", label: "Semua Posisi" },
+        ...matchedPositions.map((pos) => ({ value: pos, label: pos })),
+      ];
+    }
+
+    return [
+      { value: "", label: "Semua Posisi" },
+      ...positions.map((pos) => ({ value: pos, label: pos })),
+    ];
+  }, [allJobs, positions, filterNoRegistrasi]);
+
+  const noFormB1SelectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Form B1" },
+    ];
+    allJobs.forEach((j) => {
+      const b1 = (j.noFormB1 || "").trim();
+      if (b1 && !seen.has(b1)) {
+        seen.add(b1);
+        opts.push({
+          value: b1,
+          label: b1,
+          subLabel: [j.noRegistrasi, j.positionName].filter(Boolean).join(" • ") || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [allJobs]);
+
+  const educationSelectOptions = useMemo(
+    () => [
+      { value: "", label: "Semua Pendidikan" },
+      { value: "SMA/SMK", label: "SMA/SMK/Sederajat" },
+      { value: "D3", label: "Diploma 3 (D3)" },
+      { value: "D4", label: "Diploma 4 (D4)" },
+      { value: "S1", label: "Sarjana (S1)" },
+      { value: "S2", label: "Magister (S2)" },
+      { value: "S3", label: "Doktor (S3)" },
+    ],
+    []
+  );
 
   const handleApplyFilter = () => {
-    setActiveEducation(filterEducation);
+    setActiveFilters({
+      noRegistrasi: filterNoRegistrasi,
+      position: filterPosition,
+      noFormB1: filterNoFormB1,
+      education: filterEducation,
+    });
     setCurrentPage(1);
     setIsFilterModalOpen(false);
   };
 
   const clearFilters = () => {
+    setFilterNoRegistrasi("");
+    setFilterPosition("");
+    setFilterNoFormB1("");
     setFilterEducation("");
-    setActiveEducation("");
+    setActiveFilters({
+      noRegistrasi: "",
+      position: "",
+      noFormB1: "",
+      education: "",
+    });
     setCurrentPage(1);
     setIsFilterModalOpen(false);
   };
 
-  const hasActiveFilters = activeEducation !== "";
+  const hasActiveFilters = Boolean(
+    activeFilters.noRegistrasi ||
+    activeFilters.position ||
+    activeFilters.noFormB1 ||
+    activeFilters.education
+  );
 
   // Selection helpers
   const toggleSelectCandidate = (candidateId: string) => {
@@ -557,50 +706,81 @@ export default function TalentPoolClient({
           aria-modal="true"
           className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex justify-center items-center p-4"
         >
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200 border border-slate-200">
-            <div className="p-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Filter className="w-4 h-4 text-primary" /> Filter Talent Pool
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200 border border-slate-200">
+            <div className="p-5 border-b border-table-border flex justify-between items-center bg-surface-container-lowest">
+              <h3 className="text-lg font-bold text-on-surface flex items-center gap-2">
+                <Filter className="w-5 h-5 text-primary" /> Filter Talent Pool
               </h3>
               <button
                 onClick={() => setIsFilterModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg transition-colors"
+                className="p-1.5 text-on-surface-variant hover:bg-surface-container hover:text-black rounded-lg transition-colors"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-6 space-y-5 max-h-[70vh] overflow-y-auto">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Pendidikan Terakhir</label>
-                <select
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Registrasi</label>
+                <SearchableSelect
+                  options={noRegistrasiSelectOptions}
+                  value={filterNoRegistrasi}
+                  onChange={handleNoRegistrasiChange}
+                  placeholder="Semua No. Registrasi"
+                  searchPlaceholder="Cari No. Registrasi atau posisi..."
+                  debounceMs={250}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">Posisi Job</label>
+                <SearchableSelect
+                  options={positionSelectOptions}
+                  value={filterPosition}
+                  onChange={handlePositionChange}
+                  placeholder="Semua Posisi"
+                  searchPlaceholder="Cari nama posisi job..."
+                  debounceMs={250}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Form B1</label>
+                <SearchableSelect
+                  options={noFormB1SelectOptions}
+                  value={filterNoFormB1}
+                  onChange={(val) => setFilterNoFormB1(val)}
+                  placeholder="Semua No. Form B1"
+                  searchPlaceholder="Cari No. Form B1 (cth: B1/DPP/...)..."
+                  debounceMs={250}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">Pendidikan Terakhir</label>
+                <SearchableSelect
+                  options={educationSelectOptions}
                   value={filterEducation}
-                  onChange={(e) => setFilterEducation(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:border-primary focus:ring-1 focus:ring-primary outline-hidden bg-white text-slate-900"
-                >
-                  <option value="">Semua Pendidikan</option>
-                  <option value="SMA/SMK">SMA/SMK/Sederajat</option>
-                  <option value="D3">Diploma 3 (D3)</option>
-                  <option value="D4">Diploma 4 (D4)</option>
-                  <option value="S1">Sarjana (S1)</option>
-                  <option value="S2">Magister (S2)</option>
-                  <option value="S3">Doktor (S3)</option>
-                </select>
+                  onChange={(val) => setFilterEducation(val)}
+                  placeholder="Semua Pendidikan"
+                  searchPlaceholder="Cari tingkat pendidikan..."
+                  debounceMs={250}
+                />
               </div>
             </div>
 
-            <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-2.5">
+            <div className="p-5 border-t border-table-border bg-surface-container-lowest flex justify-end gap-3">
               <button
                 onClick={clearFilters}
-                className="px-4 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors"
+                className="px-5 py-2.5 text-sm font-semibold text-on-surface hover:bg-surface-container-low rounded-xl transition-colors"
               >
-                Reset Filter
+                Clear Filters
               </button>
               <button
                 onClick={handleApplyFilter}
-                className="px-4 py-1.5 bg-primary text-white text-xs font-bold rounded-xl hover:bg-primary-container transition-colors shadow-2xs"
+                className="px-5 py-2.5 bg-primary text-white text-sm font-semibold rounded-xl hover:bg-primary-container transition-colors shadow-sm"
               >
-                Terapkan Filter
+                Apply Filters
               </button>
             </div>
           </div>

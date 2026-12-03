@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { hashField, encryptField, decryptField } from "../crypto";
+import { getJobRequiredQuota, isJobQuotaFulfilled } from "../job-fulfillment";
 
 test("Bulk Candidate Import — NIK Validation & Formatting", () => {
   const sanitizeNik = (raw: string) => raw.replace(/\D/g, "");
@@ -132,5 +133,20 @@ test("Pipeline Stage Guard — Rejection Terminal State Lock (Archived Integrity
   assert.equal(evaluateStageTransition("ACTIVE", "stage_2").allowed, true);
   assert.equal(evaluateStageTransition("ACTIVE", "Hired").allowed, true);
   assert.equal(evaluateStageTransition("ACTIVE", "Rejected").allowed, true);
+});
+
+test("Job Fulfillment Guard — Auto-Close Evaluation when Quota is Met", () => {
+  assert.equal(getJobRequiredQuota(3, 1), 3);
+  assert.equal(getJobRequiredQuota(0, 5), 5);
+  assert.equal(getJobRequiredQuota(null, null), 1);
+
+  // Not yet fulfilled -> stays open
+  assert.equal(isJobQuotaFulfilled(0, 3), false);
+  assert.equal(isJobQuotaFulfilled(2, 3), false);
+
+  // Fulfilled or exceeded -> must be closed
+  assert.equal(isJobQuotaFulfilled(3, 3), true);
+  assert.equal(isJobQuotaFulfilled(4, 3), true);
+  assert.equal(isJobQuotaFulfilled(1, 1), true);
 });
 

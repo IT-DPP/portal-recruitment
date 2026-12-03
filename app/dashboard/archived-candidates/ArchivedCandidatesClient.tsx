@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useTransition } from "react";
+import React, { useState, useEffect, useTransition, useMemo } from "react";
 import Link from "next/link";
 import { 
   Search, 
@@ -11,12 +11,21 @@ import {
   Loader2 
 } from "lucide-react";
 import PaginationBar from "@/components/ui/PaginationBar";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 import { useDebounce } from "@/hooks/useDebounce";
 import { getPaginatedArchivedCandidates } from "@/app/actions/job";
+
+interface ArchivedJobOption {
+  id: string;
+  noRegistrasi: string;
+  noFormB1?: string;
+  positionName?: string;
+}
 
 interface ArchivedCandidatesClientProps {
   initialApplications?: any[];
   initialPositions?: string[];
+  initialJobs?: ArchivedJobOption[];
   initialPagination?: {
     totalItems: number;
     totalPages: number;
@@ -28,10 +37,12 @@ interface ArchivedCandidatesClientProps {
 export default function ArchivedCandidatesClient({ 
   initialApplications = [], 
   initialPositions = [],
+  initialJobs = [],
   initialPagination = { totalItems: 0, totalPages: 1, currentPage: 1, limit: 10 }
 }: ArchivedCandidatesClientProps) {
   const [applications, setApplications] = useState<any[]>(initialApplications);
   const [positions, setPositions] = useState<string[]>(initialPositions);
+  const [allJobs, setAllJobs] = useState<ArchivedJobOption[]>(initialJobs);
   const [pagination, setPagination] = useState(initialPagination);
   
   // Search & Filters
@@ -39,14 +50,16 @@ export default function ArchivedCandidatesClient({
   const debouncedSearch = useDebounce(searchInput, 400);
 
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [filterNoRegistrasi, setFilterNoRegistrasi] = useState("");
   const [filterPosition, setFilterPosition] = useState("");
-  const [filterStartDate, setFilterStartDate] = useState("");
-  const [filterEndDate, setFilterEndDate] = useState("");
+  const [filterNoFormB1, setFilterNoFormB1] = useState("");
+  const [filterRejectedDate, setFilterRejectedDate] = useState("");
 
   const [activeFilters, setActiveFilters] = useState({
+    noRegistrasi: "",
     position: "",
-    startDate: "",
-    endDate: "",
+    noFormB1: "",
+    rejectedDate: "",
   });
 
   // Pagination
@@ -67,15 +80,19 @@ export default function ArchivedCandidatesClient({
         page: currentPage,
         limit: itemsPerPage,
         search: debouncedSearch,
+        noRegistrasi: activeFilters.noRegistrasi,
+        noFormB1: activeFilters.noFormB1,
         position: activeFilters.position,
-        startDate: activeFilters.startDate,
-        endDate: activeFilters.endDate,
+        rejectedDate: activeFilters.rejectedDate,
       });
 
       if (res.success && res.data) {
         setApplications(res.data);
         if (res.allPositions) {
           setPositions(res.allPositions);
+        }
+        if (res.allJobs) {
+          setAllJobs(res.allJobs);
         }
         if (res.pagination) {
           setPagination(res.pagination);
@@ -84,24 +101,113 @@ export default function ArchivedCandidatesClient({
     });
   }, [currentPage, itemsPerPage, debouncedSearch, activeFilters, hasMounted]);
 
+  const handleNoRegistrasiChange = (val: string) => {
+    setFilterNoRegistrasi(val);
+    if (val) {
+      const matchedJob = allJobs.find((j) => j.noRegistrasi === val);
+      if (matchedJob?.positionName) {
+        setFilterPosition(matchedJob.positionName);
+      }
+    }
+  };
+
+  const handlePositionChange = (val: string) => {
+    setFilterPosition(val);
+    if (!val) {
+      setFilterNoRegistrasi("");
+      return;
+    }
+    if (filterNoRegistrasi) {
+      const matchedJob = allJobs.find((j) => j.noRegistrasi === filterNoRegistrasi);
+      if (!matchedJob || matchedJob.positionName !== val) {
+        setFilterNoRegistrasi("");
+      }
+    }
+  };
+
+  const noRegistrasiSelectOptions = useMemo(() => {
+    const sourceJobs = filterPosition
+      ? allJobs.filter((j) => j.positionName === filterPosition)
+      : allJobs;
+
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Registrasi" },
+    ];
+    sourceJobs.forEach((j) => {
+      if (j.noRegistrasi && !seen.has(j.noRegistrasi)) {
+        seen.add(j.noRegistrasi);
+        opts.push({
+          value: j.noRegistrasi,
+          label: j.noRegistrasi,
+          subLabel: j.positionName || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [allJobs, filterPosition]);
+
+  const positionSelectOptions = useMemo(() => {
+    if (filterNoRegistrasi) {
+      const matchedPositions = Array.from(
+        new Set(
+          allJobs
+            .filter((j) => j.noRegistrasi === filterNoRegistrasi && j.positionName)
+            .map((j) => j.positionName as string)
+        )
+      ).sort();
+      return [
+        { value: "", label: "Semua Posisi" },
+        ...matchedPositions.map((pos) => ({ value: pos, label: pos })),
+      ];
+    }
+
+    return [
+      { value: "", label: "Semua Posisi" },
+      ...positions.map((pos) => ({ value: pos, label: pos })),
+    ];
+  }, [allJobs, positions, filterNoRegistrasi]);
+
+  const noFormB1SelectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Form B1" },
+    ];
+    allJobs.forEach((j) => {
+      const b1 = (j.noFormB1 || "").trim();
+      if (b1 && !seen.has(b1)) {
+        seen.add(b1);
+        opts.push({
+          value: b1,
+          label: b1,
+          subLabel: [j.noRegistrasi, j.positionName].filter(Boolean).join(" • ") || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [allJobs]);
+
   const handleApplyFilter = () => {
     setActiveFilters({
+      noRegistrasi: filterNoRegistrasi,
       position: filterPosition,
-      startDate: filterStartDate,
-      endDate: filterEndDate,
+      noFormB1: filterNoFormB1,
+      rejectedDate: filterRejectedDate,
     });
     setCurrentPage(1);
     setIsFilterModalOpen(false);
   };
 
   const clearFilters = () => {
+    setFilterNoRegistrasi("");
     setFilterPosition("");
-    setFilterStartDate("");
-    setFilterEndDate("");
+    setFilterNoFormB1("");
+    setFilterRejectedDate("");
     setActiveFilters({
+      noRegistrasi: "",
       position: "",
-      startDate: "",
-      endDate: "",
+      noFormB1: "",
+      rejectedDate: "",
     });
     setCurrentPage(1);
     setIsFilterModalOpen(false);
@@ -125,7 +231,10 @@ export default function ArchivedCandidatesClient({
   };
 
   const hasActiveFilters = Boolean(
-    activeFilters.position || activeFilters.startDate || activeFilters.endDate
+    activeFilters.noRegistrasi ||
+    activeFilters.position ||
+    activeFilters.noFormB1 ||
+    activeFilters.rejectedDate
   );
 
   return (
@@ -329,42 +438,51 @@ export default function ArchivedCandidatesClient({
               </button>
             </div>
             
-            <div className="p-6 space-y-5">
+            <div className="p-6 space-y-5 max-h-[70vh] overflow-y-auto">
               <div>
-                <label className="block text-sm font-semibold text-black mb-1.5">Posisi Job</label>
-                <select
-                  value={filterPosition}
-                  onChange={(e) => setFilterPosition(e.target.value)}
-                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none bg-white"
-                >
-                  <option value="">Semua Posisi</option>
-                  {positions.map((pos: any) => (
-                    <option key={pos} value={pos}>
-                      {pos}
-                    </option>
-                  ))}
-                </select>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Registrasi</label>
+                <SearchableSelect
+                  options={noRegistrasiSelectOptions}
+                  value={filterNoRegistrasi}
+                  onChange={handleNoRegistrasiChange}
+                  placeholder="Semua No. Registrasi"
+                  searchPlaceholder="Cari No. Registrasi atau posisi..."
+                  debounceMs={250}
+                />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-semibold text-black mb-1.5">Mulai Tanggal</label>
-                  <input
-                    type="date"
-                    value={filterStartDate}
-                    onChange={(e) => setFilterStartDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-black mb-1.5">Sampai Tanggal</label>
-                  <input
-                    type="date"
-                    value={filterEndDate}
-                    onChange={(e) => setFilterEndDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
-                  />
-                </div>
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">Posisi Job</label>
+                <SearchableSelect
+                  options={positionSelectOptions}
+                  value={filterPosition}
+                  onChange={handlePositionChange}
+                  placeholder="Semua Posisi"
+                  searchPlaceholder="Cari nama posisi job..."
+                  debounceMs={250}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Form B1</label>
+                <SearchableSelect
+                  options={noFormB1SelectOptions}
+                  value={filterNoFormB1}
+                  onChange={(val) => setFilterNoFormB1(val)}
+                  placeholder="Semua No. Form B1"
+                  searchPlaceholder="Cari No. Form B1 (cth: B1/DPP/...)..."
+                  debounceMs={250}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">Tanggal Ditolak</label>
+                <input
+                  type="date"
+                  value={filterRejectedDate}
+                  onChange={(e) => setFilterRejectedDate(e.target.value)}
+                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                />
               </div>
             </div>
 

@@ -8,6 +8,7 @@ import FileUpload from "@/components/FileUpload";
 import { EDUCATION_TYPES, TRAINING_CENTER_TYPES } from "@/lib/masterData";
 import { getProvinces, getCities, getInstitutes } from "@/app/actions/master-data";
 import { getTalentPoolCandidateById, updateTalentPoolCandidate } from "@/app/actions/talent-pool";
+import { getUploadUrl } from "@/app/actions/candidate-profile";
 
 type TabValue = "pribadi" | "kontak" | "pendidikan" | "dokumen";
 
@@ -88,14 +89,41 @@ export default function EditTalentPoolPage({
           setIsCompleteStatus(c.isProfileCompleted ?? false);
 
           const docs: Record<string, any> = {};
+          const docTypeToFieldKey = (docType: string): string | null => {
+            const t = (docType || "").toLowerCase().trim();
+            if (t === "cv" || t === "curriculum vitae") return "fileCv";
+            if (t === "ijazah" || t === "ijazah terakhir") return "fileIjazah";
+            if (t === "ktp" || t === "kartu tanda penduduk") return "fileKtp";
+            if (t === "kk" || t === "kartu keluarga") return "fileKk";
+            if (t === "sertifikat" || t === "sertifikat bnsp" || t === "sertifikat pendukung" || t === "certificate") return "fileSertifikat";
+            if (t === "photo" || t === "pas foto" || t === "pas photo" || t === "foto") return "filePhoto";
+            return null;
+          };
+
+          const inferMimeType = (mime?: string | null, keyOrUrl?: string | null): string => {
+            if (mime) return mime;
+            const lower = (keyOrUrl || "").toLowerCase();
+            if (lower.endsWith(".png")) return "image/png";
+            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+            if (lower.endsWith(".webp")) return "image/webp";
+            return "application/pdf";
+          };
+
           if (c.documents && Array.isArray(c.documents)) {
             c.documents.forEach((d: any) => {
-              const key = `file${d.documentType.charAt(0).toUpperCase() + d.documentType.slice(1)}`;
+              const key = docTypeToFieldKey(d.documentType);
+              if (!key) return;
+              const resolvedUrl = d.objectKey
+                ? `/api/file?key=${encodeURIComponent(d.objectKey)}`
+                : d.fileUrl;
+              const rawName = (d.objectKey || d.fileUrl || "").split("/").pop() || "Dokumen";
+              const cleanName = decodeURIComponent(rawName.split("?")[0] || "Dokumen");
               docs[key] = {
-                url: d.fileUrl,
-                name: d.fileUrl.split("/").pop() || "Dokumen",
-                type: d.mimeType || "application/pdf",
+                url: resolvedUrl,
+                name: cleanName,
+                type: inferMimeType(d.mimeType, d.objectKey || d.fileUrl),
                 objectKey: d.objectKey,
+                sizeBytes: d.sizeBytes,
               };
             });
           }
@@ -147,6 +175,49 @@ export default function EditTalentPoolPage({
     if (errorMessage) setErrorMessage(null);
   };
 
+  const uploadDocumentIfNeeded = async (fileObj: any) => {
+    if (!fileObj) return null;
+
+    // Jika user memilih file baru atau mengganti file lama
+    if (fileObj.file instanceof File) {
+      const file: File = fileObj.file;
+      const uploadMeta = await getUploadUrl(file.name, file.type, `talent-pool/${candidateId}`);
+      if (!uploadMeta.success || !uploadMeta.uploadUrl || !uploadMeta.objectKey) {
+        throw new Error(uploadMeta.error || `Gagal menyiapkan unggahan untuk "${file.name}".`);
+      }
+
+      const uploadRes = await fetch(uploadMeta.uploadUrl, {
+        method: "PUT",
+        body: file,
+        headers: {
+          "Content-Type": file.type,
+        },
+      });
+
+      if (!uploadRes.ok) {
+        const errText = await uploadRes.text().catch(() => "");
+        throw new Error(errText || `Gagal mengunggah dokumen "${file.name}" ke storage.`);
+      }
+
+      return {
+        url: uploadMeta.publicUrl,
+        objectKey: uploadMeta.objectKey,
+        name: file.name,
+        type: file.type,
+        sizeBytes: file.size,
+      };
+    }
+
+    // File lama yang tidak diubah -> kirim metadata serializable saja
+    return {
+      url: fileObj.url,
+      objectKey: fileObj.objectKey,
+      name: fileObj.name,
+      type: fileObj.type,
+      sizeBytes: fileObj.sizeBytes,
+    };
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -160,15 +231,36 @@ export default function EditTalentPoolPage({
 
     setIsSaving(true);
     try {
-      const res = await updateTalentPoolCandidate(candidateId, formData);
+      const [fileCv, fileIjazah, fileKtp, fileKk, fileSertifikat, filePhoto] = await Promise.all([
+        uploadDocumentIfNeeded(formData.fileCv),
+        uploadDocumentIfNeeded(formData.fileIjazah),
+        uploadDocumentIfNeeded(formData.fileKtp),
+        uploadDocumentIfNeeded(formData.fileKk),
+        uploadDocumentIfNeeded(formData.fileSertifikat),
+        uploadDocumentIfNeeded(formData.filePhoto),
+      ]);
+
+      const payload = {
+        ...formData,
+        fileCv,
+        fileIjazah,
+        fileKtp,
+        fileKk,
+        fileSertifikat,
+        filePhoto,
+      };
+
+      const res = await updateTalentPoolCandidate(candidateId, payload);
 
       if (res.success) {
+        setFormData(payload);
         setIsCompleteStatus(res.data?.isProfileCompleted ?? false);
         setSuccessMessage(
           res.data?.isProfileCompleted
             ? "Profil kandidat berhasil diperbarui dan kini berstatus LENGKAP. Kandidat siap ditugaskan ke lowongan!"
             : "Profil kandidat berhasil diperbarui (Status: Belum Lengkap). Anda dapat melengkapinya nanti."
         );
+        router.refresh();
         setTimeout(() => {
           router.push("/dashboard/talent-pool");
         }, 1200);

@@ -111,7 +111,11 @@ export default function PipelineBoard({
       const res = await updateApplicationStage(draggedAppId, targetStageId, "Dipindahkan via Kanban Board");
 
       if (res.success) {
-        window.location.reload();
+        if (targetStageId === "Rejected") {
+          window.location.href = `/dashboard/job-openings/${jobId}?tab=pipeline`;
+        } else {
+          window.location.href = `/dashboard/job-openings/${jobId}/verify/${app.candidateProfileId}`;
+        }
       } else {
         setErrorModal(res.error || "Gagal memindahkan kandidat");
       }
@@ -252,7 +256,7 @@ export default function PipelineBoard({
                   : "border-slate-200"
               }`}
               onDragOver={handleDragOver}
-              onDrop={(e) => handleDrop(e, stage.id)}
+              onDrop={(e) => handleDrop(e, stage.stageId || stage.id)}
             >
               {/* Column Header */}
               <div

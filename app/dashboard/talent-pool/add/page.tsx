@@ -8,6 +8,7 @@ import FileUpload from "@/components/FileUpload";
 import { EDUCATION_TYPES, TRAINING_CENTER_TYPES } from "@/lib/masterData";
 import { getProvinces, getCities, getInstitutes } from "@/app/actions/master-data";
 import { createTalentPoolCandidate } from "@/app/actions/talent-pool";
+import { getUploadUrl } from "@/app/actions/candidate-profile";
 
 type TabValue = "pribadi" | "kontak" | "pendidikan" | "dokumen";
 
@@ -80,6 +81,47 @@ export default function AddTalentPoolPage() {
     if (errorMessage) setErrorMessage(null);
   };
 
+  const uploadDocumentIfNeeded = async (fileObj: any) => {
+    if (!fileObj) return null;
+
+    if (fileObj.file instanceof File) {
+      const file: File = fileObj.file;
+      const uploadMeta = await getUploadUrl(file.name, file.type, "talent-pool/new");
+      if (!uploadMeta.success || !uploadMeta.uploadUrl || !uploadMeta.objectKey) {
+        throw new Error(uploadMeta.error || `Gagal menyiapkan unggahan untuk "${file.name}".`);
+      }
+
+      const uploadRes = await fetch(uploadMeta.uploadUrl, {
+        method: "PUT",
+        body: file,
+        headers: {
+          "Content-Type": file.type,
+        },
+      });
+
+      if (!uploadRes.ok) {
+        const errText = await uploadRes.text().catch(() => "");
+        throw new Error(errText || `Gagal mengunggah dokumen "${file.name}" ke storage.`);
+      }
+
+      return {
+        url: uploadMeta.publicUrl,
+        objectKey: uploadMeta.objectKey,
+        name: file.name,
+        type: file.type,
+        sizeBytes: file.size,
+      };
+    }
+
+    return {
+      url: fileObj.url,
+      objectKey: fileObj.objectKey,
+      name: fileObj.name,
+      type: fileObj.type,
+      sizeBytes: fileObj.sizeBytes,
+    };
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -93,7 +135,26 @@ export default function AddTalentPoolPage() {
 
     setIsSaving(true);
     try {
-      const res = await createTalentPoolCandidate(formData);
+      const [fileCv, fileIjazah, fileKtp, fileKk, fileSertifikat, filePhoto] = await Promise.all([
+        uploadDocumentIfNeeded(formData.fileCv),
+        uploadDocumentIfNeeded(formData.fileIjazah),
+        uploadDocumentIfNeeded(formData.fileKtp),
+        uploadDocumentIfNeeded(formData.fileKk),
+        uploadDocumentIfNeeded(formData.fileSertifikat),
+        uploadDocumentIfNeeded(formData.filePhoto),
+      ]);
+
+      const payload = {
+        ...formData,
+        fileCv,
+        fileIjazah,
+        fileKtp,
+        fileKk,
+        fileSertifikat,
+        filePhoto,
+      };
+
+      const res = await createTalentPoolCandidate(payload);
 
       if (res.success) {
         setSuccessMessage(
@@ -101,6 +162,7 @@ export default function AddTalentPoolPage() {
             ? "Kandidat berhasil ditambahkan ke Talent Pool dengan profil Lengkap."
             : "Kandidat berhasil disimpan ke Talent Pool sebagai Draf (Profil Belum Lengkap). Anda dapat melengkapinya kapan saja sebelum menugaskan ke lowongan."
         );
+        router.refresh();
         setTimeout(() => {
           router.push("/dashboard/talent-pool");
         }, 1200);

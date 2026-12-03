@@ -29,8 +29,10 @@ export default async function PipelinePage() {
       prisma.jobOpening.findMany({
         where: { status: "ACTIVE" },
         include: {
-          timeline: true
-        }
+          timeline: true,
+          position: true,
+        },
+        orderBy: { createdAt: "desc" },
       }),
       prisma.application.findMany({
         where: {

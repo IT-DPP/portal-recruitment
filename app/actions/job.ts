@@ -9,6 +9,129 @@ import { requireStaffSession } from "@/lib/auth-guard";
 import { recordAuditLog } from "@/lib/audit-log";
 import { encryptField, decryptField, hashField, normalizeCandidateProfile } from "@/lib/crypto";
 import { validateStageGateTransition } from "@/lib/stage-gate-validation";
+import { isJobQuotaFulfilled, getJobRequiredQuota } from "@/lib/job-fulfillment";
+
+/**
+ * Sinkronisasi headcountFulfilled & headcountOnSite pada sebuah JobOpening,
+ * serta otomatis menutup lowongan (status: CLOSED) jika kebutuhan kandidat sudah terpenuhi.
+ */
+async function syncJobHeadcountAndStatus(
+  jobId: string,
+  actor?: { id?: string; email?: string | null; role?: string }
+) {
+  const job = await prisma.jobOpening.findUnique({
+    where: { id: jobId },
+    select: {
+      id: true,
+      noRegistrasi: true,
+      status: true,
+      jumlahPermintaan: true,
+      headcountTarget: true,
+    },
+  });
+  if (!job) return { hiredCount: 0, onSiteCount: 0, autoClosed: false, isFulfilled: false };
+
+  const [hiredCount, onSiteCount] = await Promise.all([
+    prisma.application.count({ where: { jobId, status: "HIRED", deletedAt: null } }),
+    prisma.application.count({
+      where: {
+        jobId,
+        deletedAt: null,
+        OR: [
+          { currentStageId: "stage_10" },
+          { contractMobilization: { mobilizationStatus: { in: ["ARRIVED_ON_SITE", "COMPLETED"] } } },
+        ],
+      },
+    }),
+  ]);
+
+  const requiredQuota = getJobRequiredQuota(job.jumlahPermintaan, job.headcountTarget);
+  const isFulfilled = isJobQuotaFulfilled(hiredCount, job.jumlahPermintaan, job.headcountTarget);
+  const shouldAutoClose = isFulfilled && job.status !== "CLOSED";
+
+  await prisma.jobOpening.update({
+    where: { id: jobId },
+    data: {
+      headcountFulfilled: hiredCount,
+      headcountOnSite: onSiteCount,
+      ...(shouldAutoClose ? { status: "CLOSED" } : {}),
+    },
+  });
+
+  if (shouldAutoClose) {
+    await recordAuditLog({
+      actorId: actor?.id,
+      actorEmail: actor?.email,
+      actorRole: actor?.role || "SYSTEM",
+      action: "JOB_AUTO_CLOSED_FULFILLED",
+      entityType: "JobOpening",
+      entityId: jobId,
+      metadata: {
+        noRegistrasi: job.noRegistrasi,
+        hiredCount,
+        requiredQuota,
+        previousStatus: job.status,
+        newStatus: "CLOSED",
+      },
+    });
+    revalidatePath("/dashboard/job-openings");
+    revalidatePath(`/dashboard/job-openings/${jobId}`);
+    revalidatePath("/dashboard/pipeline");
+    revalidatePath("/dashboard/talent-pool");
+    revalidatePath("/jobs");
+    revalidatePath("/candidate/jobs");
+  }
+
+  return { hiredCount, onSiteCount, autoClosed: shouldAutoClose, isFulfilled };
+}
+
+/**
+ * Memastikan tidak ada lowongan ACTIVE/OVERDUE yang kebutuhannya sudah terpenuhi.
+ * Lowongan yang kuotanya sudah penuh akan otomatis diubah statusnya menjadi CLOSED.
+ */
+async function syncFulfilledOpenJobs() {
+  const openJobs = await prisma.jobOpening.findMany({
+    where: {
+      status: { in: ["ACTIVE", "OVERDUE"] },
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      jumlahPermintaan: true,
+      headcountTarget: true,
+      headcountFulfilled: true,
+      _count: {
+        select: {
+          applications: {
+            where: { status: "HIRED", deletedAt: null },
+          },
+        },
+      },
+    },
+  });
+
+  const fulfilledJobIds: string[] = [];
+  for (const job of openJobs) {
+    const hiredCount = job._count.applications;
+    if (isJobQuotaFulfilled(hiredCount, job.jumlahPermintaan, job.headcountTarget)) {
+      fulfilledJobIds.push(job.id);
+      await prisma.jobOpening.update({
+        where: { id: job.id },
+        data: {
+          status: "CLOSED",
+          headcountFulfilled: hiredCount,
+        },
+      });
+    } else if (job.headcountFulfilled !== hiredCount) {
+      await prisma.jobOpening.update({
+        where: { id: job.id },
+        data: { headcountFulfilled: hiredCount },
+      });
+    }
+  }
+
+  return fulfilledJobIds;
+}
 import bcrypt from "bcryptjs";
 import {
   ApplicationStatus,
@@ -468,6 +591,20 @@ export async function publishJobOpening(id: string) {
     if (!job) return { success: false, error: "Lowongan tidak ditemukan" };
     if (job.status !== "DRAFT") return { success: false, error: "Hanya lowongan Draft yang bisa dipublish" };
 
+    const existingHiredCount = await prisma.application.count({
+      where: { jobId: id, status: "HIRED", deletedAt: null },
+    });
+    if (isJobQuotaFulfilled(existingHiredCount, job.jumlahPermintaan, job.headcountTarget)) {
+      await prisma.jobOpening.update({
+        where: { id },
+        data: { status: "CLOSED", headcountFulfilled: existingHiredCount },
+      });
+      return {
+        success: false,
+        error: "Kebutuhan kandidat pada lowongan ini sudah terpenuhi sehingga lowongan harus berstatus CLOSED dan tidak dapat dibuka.",
+      };
+    }
+
     const stages = await prisma.masterPipelineStage.findMany({ orderBy: { orderIndex: 'asc' } });
     
     // Filter out skill test stage if not required by this job
@@ -547,8 +684,50 @@ export async function publishJobOpening(id: string) {
   }
 }
 
+export async function closeJobOpening(id: string) {
+  try {
+    const auth = await requireStaffSession();
+    if (!auth.authorized) return { success: false, error: auth.error };
+
+    const job = await prisma.jobOpening.findUnique({ where: { id } });
+    if (!job) return { success: false, error: "Lowongan tidak ditemukan" };
+
+    const updated = await prisma.jobOpening.update({
+      where: { id },
+      data: { status: "CLOSED" },
+    });
+
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      actorRole: auth.user.role,
+      action: "JOB_CLOSED",
+      entityType: "JobOpening",
+      entityId: id,
+      metadata: {
+        noRegistrasi: job.noRegistrasi,
+        previousStatus: job.status,
+      },
+    });
+
+    revalidatePath("/dashboard/job-openings");
+    revalidatePath(`/dashboard/job-openings/${id}`);
+    revalidatePath("/dashboard/pipeline");
+    revalidatePath("/dashboard/talent-pool");
+    revalidatePath("/jobs");
+    revalidatePath("/candidate/jobs");
+
+    return { success: true, data: updated };
+  } catch (error) {
+    console.error("closeJobOpening Error:", error);
+    return { success: false, error: "Gagal menutup lowongan pekerjaan" };
+  }
+}
+
 export async function getPublicJobs(search?: string, provinceId?: string, cityId?: string, departmentId?: string) {
   try {
+    await syncFulfilledOpenJobs();
+
     const whereClause: any = {
       status: "ACTIVE",
     };
@@ -606,6 +785,15 @@ export async function getPublicJobById(idOrSlug: string) {
       },
     });
     if (!job) return { success: false, error: "Lowongan tidak ditemukan atau sudah ditutup" };
+
+    const hiredCount = await prisma.application.count({
+      where: { jobId: job.id, status: "HIRED", deletedAt: null },
+    });
+    if (isJobQuotaFulfilled(hiredCount, job.jumlahPermintaan, job.headcountTarget)) {
+      await syncJobHeadcountAndStatus(job.id);
+      return { success: false, error: "Lowongan ini sudah terpenuhi kebutuhannya dan telah ditutup" };
+    }
+
     return { success: true, data: job };
   } catch (error) {
     console.error("getPublicJobById Error:", error);
@@ -692,12 +880,30 @@ export async function updateApplicationStage(appId: string, targetStageId: strin
       };
     }
 
-    // Stage Gate Validation: Enforce that all mandatory forms & proofs are completed before advancing
+    // Stage Gate Validation: Enforce sequential progression and mandatory forms & proofs before advancing
     const masterStages = await prisma.masterPipelineStage.findMany({
       orderBy: { orderIndex: "asc" }
     });
-    const currentStageObj = masterStages.find((s) => s.id === app.currentStageId);
+    const activeStagesForJob = masterStages.filter((s) => {
+      if (app.job?.requiresSkillTest === false) {
+        const isSkillStage =
+          s.id === "stage_4" ||
+          (s.name || "").toLowerCase().includes("skill") ||
+          (s.name || "").toLowerCase().includes("technical");
+        return !isSkillStage;
+      }
+      return true;
+    });
+
+    const currentStageIdNormalized = app.currentStageId || "stage_1";
+    const currentStageObj = masterStages.find((s) => s.id === currentStageIdNormalized);
     const targetStageObj = masterStages.find((s) => s.id === targetStageId);
+
+    const currentActiveIdx = activeStagesForJob.findIndex((s) => s.id === currentStageIdNormalized);
+    const allowedNextStageId =
+      currentActiveIdx !== -1
+        ? activeStagesForJob[currentActiveIdx + 1]?.id ?? "Hired"
+        : null;
 
     const currentOrder = currentStageObj?.orderIndex ?? 1;
     const targetOrder =
@@ -708,11 +914,15 @@ export async function updateApplicationStage(appId: string, targetStageId: strin
         : (targetStageObj?.orderIndex ?? currentOrder + 1);
 
     const gateValidation = validateStageGateTransition(
-      app.currentStageId || "stage_1",
+      currentStageIdNormalized,
       targetStageId,
       currentOrder,
       targetOrder,
-      app.stageData
+      app.stageData,
+      {
+        requiresSkillTest: app.job?.requiresSkillTest ?? true,
+        allowedNextStageId,
+      }
     );
 
     if (!gateValidation.valid) {
@@ -740,10 +950,10 @@ export async function updateApplicationStage(appId: string, targetStageId: strin
       newStatus = "HIRED";
       newCurrentStageId = null;
     } else if (
-      ["stage_8", "stage_9", "stage_10"].includes(targetStageId) ||
-      (targetStageName && ["training", "induction", "pkwt"].some(n => targetStageName.toLowerCase().includes(n)))
+      targetStageId === "stage_10" ||
+      (targetStageName && targetStageName.toLowerCase().includes("pkwt"))
     ) {
-      // Hired decision is locked in at MCU stage; post-MCU stages (Training, Induction, PKWT) track hired employees
+      // Hired indicator is formed when candidate reaches PKWT stage
       newStatus = "HIRED";
       newCurrentStageId = targetStageId;
     } else {
@@ -766,32 +976,15 @@ export async function updateApplicationStage(appId: string, targetStageId: strin
       }
     });
 
-    // Update live headcount fulfilled and on-site count on JobOpening (Fase 2)
+    // Update live headcount fulfilled, on-site count, and auto-close job if quota is fulfilled
     try {
-      const [hiredCount, onSiteCount] = await Promise.all([
-        prisma.application.count({ where: { jobId: app.jobId, status: "HIRED" } }),
-        prisma.application.count({
-          where: {
-            jobId: app.jobId,
-            OR: [
-              { currentStageId: "stage_10" },
-              { contractMobilization: { mobilizationStatus: { in: ["ARRIVED_ON_SITE", "COMPLETED"] } } },
-            ],
-          },
-        }),
-      ]);
-      await prisma.jobOpening.update({
-        where: { id: app.jobId },
-        data: {
-          headcountFulfilled: hiredCount,
-          headcountOnSite: onSiteCount,
-        },
-      });
+      await syncJobHeadcountAndStatus(app.jobId, auth.user);
     } catch (e) {
       console.warn("Headcount sync warning:", e);
     }
 
     revalidatePath(`/dashboard/pipeline`);
+    revalidatePath(`/dashboard/job-openings`);
     revalidatePath(`/dashboard/job-openings/${app.jobId}`);
 
     await recordAuditLog({
@@ -1245,10 +1438,18 @@ export async function applyToJob(jobId: string) {
       return { success: false, error: "Anda sudah pernah melamar ke lowongan ini sebelumnya." };
     }
 
-    // Check if job is still active
+    // Check if job is still active & quota not fulfilled
     const job = await prisma.jobOpening.findUnique({ where: { id: jobId } });
     if (!job || job.status !== "ACTIVE") {
       return { success: false, error: "Lowongan sudah tidak aktif atau ditutup." };
+    }
+
+    const currentHiredCount = await prisma.application.count({
+      where: { jobId, status: "HIRED", deletedAt: null },
+    });
+    if (isJobQuotaFulfilled(currentHiredCount, job.jumlahPermintaan, job.headcountTarget)) {
+      await syncJobHeadcountAndStatus(jobId);
+      return { success: false, error: "Kebutuhan kandidat untuk lowongan ini sudah terpenuhi dan lowongan telah ditutup." };
     }
 
     // Check BNSP requirement
@@ -1524,11 +1725,26 @@ export async function getInterviewsDashboardData() {
 // PAGINATED SERVER ACTIONS FOR AUDIT IMPROVEMENTS
 // ─────────────────────────────────────────────────────────────────────────────
 
+function getLocalDayBounds(dateStr: string): { start: Date; end: Date } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateStr || "").trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  return {
+    start: new Date(year, month, day, 0, 0, 0, 0),
+    end: new Date(year, month, day, 23, 59, 59, 999),
+  };
+}
+
 export interface PaginatedTalentPoolParams {
   page?: number;
   limit?: number;
   search?: string;
   education?: string;
+  noRegistrasi?: string;
+  position?: string;
+  noFormB1?: string;
 }
 
 export async function getPaginatedTalentPool({
@@ -1536,22 +1752,53 @@ export async function getPaginatedTalentPool({
   limit = 10,
   search = "",
   education = "",
+  noRegistrasi = "",
+  position = "",
+  noFormB1 = "",
 }: PaginatedTalentPoolParams = {}) {
   try {
     const auth = await requireStaffSession();
     if (!auth.authorized) return { success: false, error: auth.error };
 
-    const where: any = {};
+    const andConditions: any[] = [];
+
     if (education) {
       if (education === "SMA/SMK") {
-        where.OR = [
-          { latestEducation: { contains: "SMA", mode: "insensitive" } },
-          { latestEducation: { contains: "SMK", mode: "insensitive" } },
-          { latestEducation: { contains: "SLTA", mode: "insensitive" } },
-        ];
+        andConditions.push({
+          OR: [
+            { latestEducation: { contains: "SMA", mode: "insensitive" } },
+            { latestEducation: { contains: "SMK", mode: "insensitive" } },
+            { latestEducation: { contains: "SLTA", mode: "insensitive" } },
+          ],
+        });
       } else {
-        where.latestEducation = { contains: education, mode: "insensitive" };
+        andConditions.push({
+          latestEducation: { contains: education, mode: "insensitive" },
+        });
       }
+    }
+
+    const jobWhere: any = {};
+    if (noRegistrasi && noRegistrasi.trim()) {
+      jobWhere.noRegistrasi = noRegistrasi.trim();
+    }
+    if (noFormB1 && noFormB1.trim()) {
+      jobWhere.noFormB1 = { contains: noFormB1.trim(), mode: "insensitive" };
+    }
+    if (position) {
+      jobWhere.OR = [
+        { positionName: position },
+        { position: { name: position } },
+      ];
+    }
+    if (Object.keys(jobWhere).length > 0) {
+      andConditions.push({
+        applications: {
+          some: {
+            job: jobWhere,
+          },
+        },
+      });
     }
 
     if (search && search.trim()) {
@@ -1578,19 +1825,12 @@ export async function getPaginatedTalentPool({
       if (blindHash) {
         searchConditions.push({ nikHash: blindHash });
       }
-
-      if (where.OR) {
-        where.AND = [
-          { OR: where.OR },
-          { OR: searchConditions }
-        ];
-        delete where.OR;
-      } else {
-        where.OR = searchConditions;
-      }
+      andConditions.push({ OR: searchConditions });
     }
 
-    const [totalItems, candidates] = await Promise.all([
+    const where: any = andConditions.length > 0 ? { AND: andConditions } : {};
+
+    const [totalItems, candidates, distinctJobs] = await Promise.all([
       prisma.candidateProfile.count({ where }),
       prisma.candidateProfile.findMany({
         where,
@@ -1617,7 +1857,18 @@ export async function getPaginatedTalentPool({
           }
         },
         orderBy: { createdAt: "desc" }
-      })
+      }),
+      prisma.jobOpening.findMany({
+        where: { deletedAt: null },
+        select: {
+          id: true,
+          noRegistrasi: true,
+          noFormB1: true,
+          positionName: true,
+          position: { select: { name: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
     ]);
 
     const formatted = candidates.map(c => {
@@ -1669,10 +1920,21 @@ export async function getPaginatedTalentPool({
     });
 
     const totalPages = Math.max(1, Math.ceil(totalItems / limit));
+    const allJobs = distinctJobs.map((j) => ({
+      id: j.id,
+      noRegistrasi: j.noRegistrasi,
+      noFormB1: j.noFormB1 || "",
+      positionName: j.positionName || j.position?.name || "",
+    }));
+    const allPositions = Array.from(
+      new Set(allJobs.map((j) => j.positionName).filter(Boolean) as string[])
+    ).sort();
 
     return {
       success: true,
       data: formatted,
+      allJobs,
+      allPositions,
       pagination: {
         totalItems,
         totalPages,
@@ -1690,18 +1952,20 @@ export interface PaginatedArchivedCandidatesParams {
   page?: number;
   limit?: number;
   search?: string;
+  noRegistrasi?: string;
+  noFormB1?: string;
   position?: string;
-  startDate?: string;
-  endDate?: string;
+  rejectedDate?: string;
 }
 
 export async function getPaginatedArchivedCandidates({
   page = 1,
   limit = 10,
   search = "",
+  noRegistrasi = "",
+  noFormB1 = "",
   position = "",
-  startDate = "",
-  endDate = "",
+  rejectedDate = "",
 }: PaginatedArchivedCandidatesParams = {}) {
   try {
     const auth = await requireStaffSession();
@@ -1714,27 +1978,49 @@ export async function getPaginatedArchivedCandidates({
       }
     };
 
+    const jobWhere: any = {};
+    if (noRegistrasi && noRegistrasi.trim()) {
+      jobWhere.noRegistrasi = noRegistrasi.trim();
+    }
+    if (noFormB1 && noFormB1.trim()) {
+      jobWhere.noFormB1 = { contains: noFormB1.trim(), mode: "insensitive" };
+    }
     if (position) {
-      where.job = {
-        OR: [
-          { positionName: position },
-          { position: { name: position } }
-        ]
-      };
+      jobWhere.OR = [
+        { positionName: position },
+        { position: { name: position } }
+      ];
+    }
+    if (Object.keys(jobWhere).length > 0) {
+      where.job = jobWhere;
     }
 
-    if (startDate || endDate) {
-      where.applicationDate = {};
-      if (startDate) {
-        const s = new Date(startDate);
-        s.setHours(0, 0, 0, 0);
-        where.applicationDate.gte = s;
-      }
-      if (endDate) {
-        const e = new Date(endDate);
-        e.setHours(23, 59, 59, 999);
-        where.applicationDate.lte = e;
-      }
+    const rejectedBounds = rejectedDate ? getLocalDayBounds(rejectedDate) : null;
+    if (rejectedBounds) {
+      where.OR = [
+        {
+          history: {
+            some: {
+              OR: [{ stageId: "Rejected" }, { stageName: "Rejected" }],
+              date: { gte: rejectedBounds.start, lte: rejectedBounds.end },
+            },
+          },
+        },
+        {
+          AND: [
+            {
+              history: {
+                none: {
+                  OR: [{ stageId: "Rejected" }, { stageName: "Rejected" }],
+                },
+              },
+            },
+            {
+              applicationDate: { gte: rejectedBounds.start, lte: rejectedBounds.end },
+            },
+          ],
+        },
+      ];
     }
 
     if (search && search.trim()) {
@@ -1783,17 +2069,27 @@ export async function getPaginatedArchivedCandidates({
         }
       }),
       prisma.jobOpening.findMany({
+        where: { deletedAt: null },
         select: {
           id: true,
+          noRegistrasi: true,
+          noFormB1: true,
           positionName: true,
           position: { select: { name: true } }
-        }
+        },
+        orderBy: { createdAt: "desc" }
       })
     ]);
 
     const totalPages = Math.max(1, Math.ceil(totalItems / limit));
+    const allJobs = distinctJobs.map((j) => ({
+      id: j.id,
+      noRegistrasi: j.noRegistrasi,
+      noFormB1: j.noFormB1 || "",
+      positionName: j.positionName || j.position?.name || "",
+    }));
     const allPositions = Array.from(
-      new Set(distinctJobs.map(j => j.positionName || j.position?.name).filter(Boolean) as string[])
+      new Set(allJobs.map((j) => j.positionName).filter(Boolean) as string[])
     ).sort();
 
     return {
@@ -1803,6 +2099,7 @@ export async function getPaginatedArchivedCandidates({
         candidateProfile: normalizeCandidateProfile(app.candidateProfile),
       })),
       allPositions,
+      allJobs,
       pagination: {
         totalItems,
         totalPages,
@@ -1820,18 +2117,75 @@ export interface PaginatedBlacklistParams {
   page?: number;
   limit?: number;
   search?: string;
+  noRegistrasi?: string;
+  position?: string;
+  noFormB1?: string;
+  blacklistDate?: string;
 }
 
 export async function getPaginatedBlacklistedCandidates({
   page = 1,
   limit = 10,
   search = "",
+  noRegistrasi = "",
+  position = "",
+  noFormB1 = "",
+  blacklistDate = "",
 }: PaginatedBlacklistParams = {}) {
   try {
     const auth = await requireStaffSession();
     if (!auth.authorized) return { success: false, error: auth.error };
 
-    const where: any = { isBlacklisted: true };
+    const andConditions: any[] = [{ isBlacklisted: true }];
+
+    const jobWhere: any = {};
+    if (noRegistrasi && noRegistrasi.trim()) {
+      jobWhere.noRegistrasi = noRegistrasi.trim();
+    }
+    if (noFormB1 && noFormB1.trim()) {
+      jobWhere.noFormB1 = { contains: noFormB1.trim(), mode: "insensitive" };
+    }
+    if (position) {
+      jobWhere.OR = [
+        { positionName: position },
+        { position: { name: position } },
+      ];
+    }
+    if (Object.keys(jobWhere).length > 0) {
+      andConditions.push({
+        applications: {
+          some: {
+            job: jobWhere,
+          },
+        },
+      });
+    }
+
+    const blacklistBounds = blacklistDate ? getLocalDayBounds(blacklistDate) : null;
+    if (blacklistBounds) {
+      andConditions.push({
+        OR: [
+          {
+            blacklistedAt: {
+              gte: blacklistBounds.start,
+              lte: blacklistBounds.end,
+            },
+          },
+          {
+            AND: [
+              { blacklistedAt: null },
+              {
+                updatedAt: {
+                  gte: blacklistBounds.start,
+                  lte: blacklistBounds.end,
+                },
+              },
+            ],
+          },
+        ],
+      });
+    }
+
     if (search && search.trim()) {
       const q = search.trim();
       const blindHash = hashField(q);
@@ -1844,10 +2198,12 @@ export async function getPaginatedBlacklistedCandidates({
       if (blindHash) {
         searchConditions.push({ nikHash: blindHash });
       }
-      where.OR = searchConditions;
+      andConditions.push({ OR: searchConditions });
     }
 
-    const [totalItems, profiles] = await Promise.all([
+    const where: any = { AND: andConditions };
+
+    const [totalItems, profiles, distinctJobs] = await Promise.all([
       prisma.candidateProfile.count({ where }),
       prisma.candidateProfile.findMany({
         where,
@@ -1872,7 +2228,18 @@ export async function getPaginatedBlacklistedCandidates({
           }
         },
         orderBy: { blacklistedAt: "desc" }
-      })
+      }),
+      prisma.jobOpening.findMany({
+        where: { deletedAt: null },
+        select: {
+          id: true,
+          noRegistrasi: true,
+          noFormB1: true,
+          positionName: true,
+          position: { select: { name: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
     ]);
 
     const mapped = profiles.map(p => {
@@ -1903,10 +2270,21 @@ export async function getPaginatedBlacklistedCandidates({
     });
 
     const totalPages = Math.max(1, Math.ceil(totalItems / limit));
+    const allJobs = distinctJobs.map((j) => ({
+      id: j.id,
+      noRegistrasi: j.noRegistrasi,
+      noFormB1: j.noFormB1 || "",
+      positionName: j.positionName || j.position?.name || "",
+    }));
+    const allPositions = Array.from(
+      new Set(allJobs.map((j) => j.positionName).filter(Boolean) as string[])
+    ).sort();
 
     return {
       success: true,
       data: mapped,
+      allJobs,
+      allPositions,
       pagination: {
         totalItems,
         totalPages,
@@ -1924,16 +2302,22 @@ export interface PaginatedInterviewsParams {
   page?: number;
   limit?: number;
   search?: string;
+  noRegistrasi?: string;
   position?: string;
+  noFormB1?: string;
   customerId?: string;
+  slaDeadlineDate?: string;
 }
 
 export async function getPaginatedInterviewsDashboardData({
   page = 1,
   limit = 10,
   search = "",
+  noRegistrasi = "",
   position = "",
+  noFormB1 = "",
   customerId = "",
+  slaDeadlineDate = "",
 }: PaginatedInterviewsParams = {}) {
   try {
     const auth = await requireStaffSession();
@@ -1955,18 +2339,24 @@ export async function getPaginatedInterviewsDashboardData({
       }
     };
 
+    const jobWhere: any = {};
     if (customerId) {
-      where.job = { customerId };
+      jobWhere.customerId = customerId;
     }
-
+    if (noRegistrasi && noRegistrasi.trim()) {
+      jobWhere.noRegistrasi = noRegistrasi.trim();
+    }
+    if (noFormB1 && noFormB1.trim()) {
+      jobWhere.noFormB1 = { contains: noFormB1.trim(), mode: "insensitive" };
+    }
     if (position) {
-      where.job = {
-        ...where.job,
-        OR: [
-          { positionName: position },
-          { position: { name: position } }
-        ]
-      };
+      jobWhere.OR = [
+        { positionName: position },
+        { position: { name: position } }
+      ];
+    }
+    if (Object.keys(jobWhere).length > 0) {
+      where.job = jobWhere;
     }
 
     if (search && search.trim()) {
@@ -1984,12 +2374,13 @@ export async function getPaginatedInterviewsDashboardData({
       };
     }
 
-    const [totalItems, applications, customers, jobsWithPositions] = await Promise.all([
-      prisma.application.count({ where }),
+    const slaBounds = slaDeadlineDate ? getLocalDayBounds(slaDeadlineDate) : null;
+
+    const [rawTotalItems, rawApplications, customers, jobsWithPositions] = await Promise.all([
+      slaBounds ? Promise.resolve(0) : prisma.application.count({ where }),
       prisma.application.findMany({
         where,
-        skip: (page - 1) * limit,
-        take: limit,
+        ...(slaBounds ? {} : { skip: (page - 1) * limit, take: limit }),
         include: {
           job: {
             include: {
@@ -2020,17 +2411,39 @@ export async function getPaginatedInterviewsDashboardData({
         orderBy: { name: "asc" }
       }),
       prisma.jobOpening.findMany({
+        where: { deletedAt: null },
         select: {
+          id: true,
+          noRegistrasi: true,
+          noFormB1: true,
           positionName: true,
           position: { select: { name: true } }
-        }
+        },
+        orderBy: { createdAt: "desc" }
       })
     ]);
 
+    let applications = rawApplications;
+    let totalItems = rawTotalItems;
+    if (slaBounds) {
+      const matchedApps = rawApplications.filter((app) => {
+        const timelineStage = app.job.timeline?.find((t) => t.stageId === app.currentStageId);
+        const effectiveDeadline = timelineStage ? timelineStage.deadlineDate : app.applicationDate;
+        return effectiveDeadline >= slaBounds.start && effectiveDeadline <= slaBounds.end;
+      });
+      totalItems = matchedApps.length;
+      applications = matchedApps.slice((page - 1) * limit, page * limit);
+    }
+
+    const allJobs = jobsWithPositions.map((j) => ({
+      id: j.id,
+      noRegistrasi: j.noRegistrasi,
+      noFormB1: j.noFormB1 || "",
+      positionName: j.positionName || j.position?.name || "",
+    }));
     const positionsSet = new Set<string>();
-    jobsWithPositions.forEach(j => {
-      const p = j.positionName || j.position?.name;
-      if (p) positionsSet.add(p);
+    allJobs.forEach((j) => {
+      if (j.positionName) positionsSet.add(j.positionName);
     });
 
     const interviewList = applications.map(app => {
@@ -2089,8 +2502,9 @@ export async function getPaginatedInterviewsDashboardData({
       success: true,
       data: {
         interviews: interviewList,
-        customers: customers.map(c => ({ id: c.id, name: c.name })),
+        customers: customers.map(c => ({ id: c.id, name: c.name, code: c.code })),
         allPositions: Array.from(positionsSet).sort(),
+        allJobs,
         pagination: {
           totalItems,
           totalPages,
@@ -2109,6 +2523,8 @@ export interface PaginatedJobOpeningsParams {
   page?: number;
   limit?: number;
   search?: string;
+  noRegistrasi?: string;
+  noFormB1?: string;
   status?: string;
   customerId?: string;
   startDate?: string;
@@ -2119,6 +2535,8 @@ export async function getPaginatedJobOpenings({
   page = 1,
   limit = 10,
   search = "",
+  noRegistrasi = "",
+  noFormB1 = "",
   status = "",
   customerId = "",
   startDate = "",
@@ -2128,7 +2546,17 @@ export async function getPaginatedJobOpenings({
     const auth = await requireStaffSession();
     if (!auth.authorized) return { success: false, error: auth.error };
 
+    await syncFulfilledOpenJobs();
+
     const where: any = {};
+
+    if (noRegistrasi && noRegistrasi.trim()) {
+      where.noRegistrasi = noRegistrasi.trim();
+    }
+
+    if (noFormB1 && noFormB1.trim()) {
+      where.noFormB1 = { contains: noFormB1.trim(), mode: "insensitive" };
+    }
 
     if (status) {
       where.status = status.toUpperCase();
@@ -2201,6 +2629,7 @@ export async function getPaginatedJobOpenings({
 
 export interface PipelineFilterParams {
   search?: string;
+  noRegistrasi?: string;
   position?: string;
   customerId?: string;
   noFormB1?: string;
@@ -2210,6 +2639,7 @@ export interface PipelineFilterParams {
 
 export async function getFilteredPipelineData({
   search = "",
+  noRegistrasi = "",
   position = "",
   customerId = "",
   noFormB1 = "",
@@ -2221,6 +2651,9 @@ export async function getFilteredPipelineData({
     if (!auth.authorized) return { success: false, error: auth.error };
 
     const jobWhere: any = { status: "ACTIVE" };
+    if (noRegistrasi && noRegistrasi.trim()) {
+      jobWhere.noRegistrasi = noRegistrasi.trim();
+    }
     if (customerId) jobWhere.customerId = customerId;
     if (noFormB1 && noFormB1.trim()) {
       jobWhere.noFormB1 = { contains: noFormB1.trim(), mode: "insensitive" };
@@ -2364,11 +2797,13 @@ export async function bulkAdvanceApplicationStage(
       return { success: false, error: "Tidak ada aplikasi kandidat yang ditemukan." };
     }
 
+    const masterStages = await prisma.masterPipelineStage.findMany({
+      orderBy: { orderIndex: "asc" },
+    });
+
     let targetStageName = targetStageId;
     if (targetStageId !== "Rejected" && targetStageId !== "Hired") {
-      const stage = await prisma.masterPipelineStage.findUnique({
-        where: { id: targetStageId },
-      });
+      const stage = masterStages.find((s) => s.id === targetStageId);
       targetStageName = stage?.name || targetStageId;
     }
 
@@ -2385,24 +2820,51 @@ export async function bulkAdvanceApplicationStage(
         continue;
       }
 
-      const currentStageId = app.currentStageId || "";
-      const isCurrentOfferingStage = currentStageId === "stage_6";
+      const currentStageId = app.currentStageId || "stage_1";
+      const activeStagesForJob = masterStages.filter((s) => {
+        if (app.job?.requiresSkillTest === false) {
+          const isSkillStage =
+            s.id === "stage_4" ||
+            (s.name || "").toLowerCase().includes("skill") ||
+            (s.name || "").toLowerCase().includes("technical");
+          return !isSkillStage;
+        }
+        return true;
+      });
 
-      // Guard: Candidat di tahap offering letter harus disetujui kandidat dulu sebelum lanjut
-      if (isCurrentOfferingStage && targetStageId !== "stage_6" && targetStageId !== "Rejected") {
-        let stageData: any = {};
-        if (app.stageData) {
-          try {
-            stageData = typeof app.stageData === "string" ? JSON.parse(app.stageData) : app.stageData;
-          } catch {
-            stageData = {};
-          }
+      const currentStageObj = masterStages.find((s) => s.id === currentStageId);
+      const targetStageObj = masterStages.find((s) => s.id === targetStageId);
+      const currentActiveIdx = activeStagesForJob.findIndex((s) => s.id === currentStageId);
+      const allowedNextStageId =
+        currentActiveIdx !== -1
+          ? activeStagesForJob[currentActiveIdx + 1]?.id ?? "Hired"
+          : null;
+
+      const currentOrder = currentStageObj?.orderIndex ?? 1;
+      const targetOrder =
+        targetStageId === "Hired"
+          ? 999
+          : targetStageId === "Rejected"
+          ? -1
+          : (targetStageObj?.orderIndex ?? currentOrder + 1);
+
+      const gateValidation = validateStageGateTransition(
+        currentStageId,
+        targetStageId,
+        currentOrder,
+        targetOrder,
+        app.stageData,
+        {
+          requiresSkillTest: app.job?.requiresSkillTest ?? true,
+          allowedNextStageId,
         }
-        const offering = stageData.offeringLetter || {};
-        if (offering.candidateResponse?.status !== "ACCEPTED") {
-          skippedErrors.push(`Kandidat ID ${app.id.slice(0, 8)}: Belum menyetujui Offering Letter.`);
-          continue;
-        }
+      );
+
+      if (!gateValidation.valid) {
+        skippedErrors.push(
+          `Kandidat ID ${app.id.slice(0, 8)}: ${gateValidation.error || "Validasi tahap rekrutmen belum terpenuhi."}`
+        );
+        continue;
       }
 
       let newStatus: ApplicationStatus = app.status;
@@ -2415,8 +2877,8 @@ export async function bulkAdvanceApplicationStage(
         newStatus = "HIRED";
         newCurrentStageId = null;
       } else if (
-        ["stage_8", "stage_9", "stage_10"].includes(targetStageId) ||
-        (targetStageName && ["training", "induction", "pkwt"].some((n) => targetStageName.toLowerCase().includes(n)))
+        targetStageId === "stage_10" ||
+        (targetStageName && targetStageName.toLowerCase().includes("pkwt"))
       ) {
         newStatus = "HIRED";
         newCurrentStageId = targetStageId;
@@ -2443,29 +2905,10 @@ export async function bulkAdvanceApplicationStage(
       updatedCount++;
     }
 
-    // Update headcount sync pada job yang terdampak
+    // Update headcount sync & auto-close pada job yang terdampak
     for (const jId of Array.from(affectedJobIds)) {
       try {
-        const [hiredCount, onSiteCount] = await Promise.all([
-          prisma.application.count({ where: { jobId: jId, status: "HIRED", deletedAt: null } }),
-          prisma.application.count({
-            where: {
-              jobId: jId,
-              deletedAt: null,
-              OR: [
-                { currentStageId: "stage_10" },
-                { contractMobilization: { mobilizationStatus: { in: ["ARRIVED_ON_SITE", "COMPLETED"] } } },
-              ],
-            },
-          }),
-        ]);
-        await prisma.jobOpening.update({
-          where: { id: jId },
-          data: {
-            headcountFulfilled: hiredCount,
-            headcountOnSite: onSiteCount,
-          },
-        });
+        await syncJobHeadcountAndStatus(jId, auth.user);
       } catch (e) {
         console.warn("Headcount sync warning for job", jId, e);
       }
@@ -2552,29 +2995,10 @@ export async function bulkRejectApplications(
       });
     }
 
-    // Sync headcount pada job terdampak
+    // Sync headcount & auto-close pada job terdampak
     for (const jId of Array.from(affectedJobIds)) {
       try {
-        const [hiredCount, onSiteCount] = await Promise.all([
-          prisma.application.count({ where: { jobId: jId, status: "HIRED", deletedAt: null } }),
-          prisma.application.count({
-            where: {
-              jobId: jId,
-              deletedAt: null,
-              OR: [
-                { currentStageId: "stage_10" },
-                { contractMobilization: { mobilizationStatus: { in: ["ARRIVED_ON_SITE", "COMPLETED"] } } },
-              ],
-            },
-          }),
-        ]);
-        await prisma.jobOpening.update({
-          where: { id: jId },
-          data: {
-            headcountFulfilled: hiredCount,
-            headcountOnSite: onSiteCount,
-          },
-        });
+        await syncJobHeadcountAndStatus(jId, auth.user);
       } catch (e) {
         console.warn("Headcount sync warning on reject:", e);
       }
@@ -2673,6 +3097,24 @@ export async function bulkAssignCandidatesToJob(
       return { success: false, error: "Lowongan tujuan tidak ditemukan." };
     }
 
+    if (job.status === "CLOSED") {
+      return {
+        success: false,
+        error: "Lowongan tujuan sudah ditutup (CLOSED) dan tidak dapat menerima kandidat baru.",
+      };
+    }
+
+    const currentHiredCount = await prisma.application.count({
+      where: { jobId: targetJobId, status: "HIRED", deletedAt: null },
+    });
+    if (isJobQuotaFulfilled(currentHiredCount, job.jumlahPermintaan, job.headcountTarget)) {
+      await syncJobHeadcountAndStatus(targetJobId, auth.user);
+      return {
+        success: false,
+        error: "Kebutuhan kandidat pada lowongan tujuan sudah terpenuhi sehingga lowongan telah ditutup (CLOSED) dan tidak dapat menerima kandidat baru.",
+      };
+    }
+
     // Guard: Kandidat yang datanya belum lengkap TIDAK BOLEH ditugaskan/diapply ke lowongan
     const candidateProfiles = await prisma.candidateProfile.findMany({
       where: { id: { in: candidateProfileIds } },
@@ -2726,9 +3168,8 @@ export async function bulkAssignCandidatesToJob(
           status: "ACTIVE",
           stageData: {
             bnspValidation: {
-              isApproved: true,
-              verifiedAt: new Date().toISOString(),
-              notes: "Ditugaskan dari Talent Pool oleh recruiter",
+              isApproved: false,
+              notes: "Ditugaskan dari Talent Pool oleh recruiter — menunggu verifikasi CV Screening",
             },
           },
           history: {
@@ -2736,14 +3177,6 @@ export async function bulkAssignCandidatesToJob(
               stageId: "stage_1",
               stageName: "CV Screening",
               note: `Ditugaskan dari Talent Pool oleh ${auth.user.name || auth.user.email}`,
-            },
-          },
-          assessments: {
-            create: {
-              stageType: AssessmentStage.CV_SCREENING,
-              result: AssessmentResult.PASSED,
-              score: 100,
-              feedback: "Ditugaskan langsung dari Talent Pool",
             },
           },
         },

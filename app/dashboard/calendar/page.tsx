@@ -98,6 +98,7 @@ export default function CalendarPage() {
 
   // Modal Filters
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [filterNoRegistrasi, setFilterNoRegistrasi] = useState("");
   const [filterJob, setFilterJob] = useState("");
   const [filterNoFormB1, setFilterNoFormB1] = useState("");
   const [filterCustomer, setFilterCustomer] = useState("");
@@ -105,6 +106,7 @@ export default function CalendarPage() {
   const [filterEndDate, setFilterEndDate] = useState("");
 
   const [activeFilters, setActiveFilters] = useState({
+    noRegistrasi: "",
     job: "",
     noFormB1: "",
     customer: "",
@@ -172,6 +174,11 @@ export default function CalendarPage() {
     return applications.filter((app) => {
       let match = true;
       const job = jobs.find((j) => j.id === app.jobId);
+
+      // Filter by No. Registrasi
+      if (activeFilters.noRegistrasi && job?.noRegistrasi !== activeFilters.noRegistrasi) {
+        match = false;
+      }
 
       // Filter by specific job
       if (activeFilters.job && job?.id !== activeFilters.job) {
@@ -293,6 +300,7 @@ export default function CalendarPage() {
 
   const handleApplyFilter = () => {
     setActiveFilters({
+      noRegistrasi: filterNoRegistrasi,
       job: filterJob,
       noFormB1: filterNoFormB1,
       customer: filterCustomer,
@@ -303,12 +311,14 @@ export default function CalendarPage() {
   };
 
   const clearFilters = () => {
+    setFilterNoRegistrasi("");
     setFilterJob("");
     setFilterNoFormB1("");
     setFilterCustomer("");
     setFilterStartDate("");
     setFilterEndDate("");
     setActiveFilters({
+      noRegistrasi: "",
       job: "",
       noFormB1: "",
       customer: "",
@@ -591,7 +601,44 @@ export default function CalendarPage() {
   }, [filteredApps, candidates, jobs, selectedCandidateData]);
 
   const activeJobs = jobs.filter((j) => j.globalStatus === "Active");
-  const isFilterActive = activeFilters.job || activeFilters.noFormB1 || activeFilters.customer || activeFilters.startDate || activeFilters.endDate || selectedCandidateId;
+  const isFilterActive = activeFilters.noRegistrasi || activeFilters.job || activeFilters.noFormB1 || activeFilters.customer || activeFilters.startDate || activeFilters.endDate || selectedCandidateId;
+
+  const noRegistrasiSelectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Registrasi" },
+    ];
+    jobs.forEach((j) => {
+      if (j.noRegistrasi && !seen.has(j.noRegistrasi)) {
+        seen.add(j.noRegistrasi);
+        opts.push({
+          value: j.noRegistrasi,
+          label: j.noRegistrasi,
+          subLabel: j.posisi || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [jobs]);
+
+  const noFormB1SelectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Form B1" },
+    ];
+    jobs.forEach((j) => {
+      const b1 = (j.noFormB1 || "").trim();
+      if (b1 && !seen.has(b1)) {
+        seen.add(b1);
+        opts.push({
+          value: b1,
+          label: b1,
+          subLabel: [j.noRegistrasi, j.posisi].filter(Boolean).join(" • ") || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [jobs]);
 
   const customerSelectOptions = useMemo(() => {
     return [
@@ -929,7 +976,7 @@ export default function CalendarPage() {
               </button>
             </div>
 
-            <div className="p-6 space-y-5">
+            <div className="p-6 space-y-5 max-h-[70vh] overflow-y-auto">
               <div>
                 <label className="block text-sm font-semibold text-black mb-1.5">
                   Fokus Kandidat (NIK / Nama)
@@ -955,13 +1002,26 @@ export default function CalendarPage() {
               </div>
 
               <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Registrasi</label>
+                <SearchableSelect
+                  options={noRegistrasiSelectOptions}
+                  value={filterNoRegistrasi}
+                  onChange={(val) => setFilterNoRegistrasi(val)}
+                  placeholder="Semua No. Registrasi"
+                  searchPlaceholder="Cari No. Registrasi atau posisi..."
+                  debounceMs={250}
+                />
+              </div>
+
+              <div>
                 <label className="block text-sm font-semibold text-black mb-1.5">No. Form B1</label>
-                <input
-                  type="text"
-                  placeholder="Cari No. Form B1 (cth: B1/DPP/...)"
+                <SearchableSelect
+                  options={noFormB1SelectOptions}
                   value={filterNoFormB1}
-                  onChange={(e) => setFilterNoFormB1(e.target.value)}
-                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                  onChange={(val) => setFilterNoFormB1(val)}
+                  placeholder="Semua No. Form B1"
+                  searchPlaceholder="Cari No. Form B1 (cth: B1/DPP/...)..."
+                  debounceMs={250}
                 />
               </div>
 
