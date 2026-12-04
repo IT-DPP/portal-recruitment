@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useTransition } from "react";
+import React, { useState, useEffect, useTransition, useMemo } from "react";
 import Link from "next/link";
 import {
   Search,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useModal } from "@/components/providers/ModalProvider";
 import { useDebounce } from "@/hooks/useDebounce";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 import {
   getFilteredPipelineData,
 } from "@/app/actions/job";
@@ -45,6 +46,7 @@ export default function PipelineClient({
   const debouncedSearch = useDebounce(searchInput, 400);
 
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [filterNoRegistrasi, setFilterNoRegistrasi] = useState("");
   const [filterPosition, setFilterPosition] = useState("");
   const [filterNoFormB1, setFilterNoFormB1] = useState("");
   const [filterStartDate, setFilterStartDate] = useState("");
@@ -52,6 +54,7 @@ export default function PipelineClient({
   const [filterCustomer, setFilterCustomer] = useState("");
 
   const [activeFilters, setActiveFilters] = useState({
+    noRegistrasi: "",
     position: "",
     noFormB1: "",
     startDate: "",
@@ -111,6 +114,7 @@ export default function PipelineClient({
     startTransition(async () => {
       const res = await getFilteredPipelineData({
         search: debouncedSearch,
+        noRegistrasi: activeFilters.noRegistrasi,
         position: activeFilters.position,
         customerId: activeFilters.customer,
         noFormB1: activeFilters.noFormB1,
@@ -128,6 +132,7 @@ export default function PipelineClient({
 
   const handleApplyFilter = () => {
     setActiveFilters({
+      noRegistrasi: filterNoRegistrasi,
       position: filterPosition,
       noFormB1: filterNoFormB1,
       startDate: filterStartDate,
@@ -138,12 +143,14 @@ export default function PipelineClient({
   };
 
   const clearFilters = () => {
+    setFilterNoRegistrasi("");
     setFilterPosition("");
     setFilterNoFormB1("");
     setFilterStartDate("");
     setFilterEndDate("");
     setFilterCustomer("");
     setActiveFilters({
+      noRegistrasi: "",
       position: "",
       noFormB1: "",
       startDate: "",
@@ -201,16 +208,106 @@ export default function PipelineClient({
     return job ? job.positionName || job.position?.name || "Posisi Umum" : jobId;
   };
 
-  const activePositions = Array.from(
-    new Set(
-      jobs
-        .filter((j) => j.status === "ACTIVE" && (j.positionName || j.position?.name))
-        .map((j) => j.positionName || j.position?.name)
-    )
-  ).sort();
+  const getJobPositionName = (job: any) => job?.positionName || job?.position?.name || "";
+
+  const handleNoRegistrasiChange = (val: string) => {
+    setFilterNoRegistrasi(val);
+    if (val) {
+      const matchedJob = (initialJobs || []).find((j) => j.noRegistrasi === val);
+      const matchedPos = getJobPositionName(matchedJob);
+      if (matchedPos) {
+        setFilterPosition(matchedPos);
+      }
+    }
+  };
+
+  const handlePositionChange = (val: string) => {
+    setFilterPosition(val);
+    if (!val) {
+      setFilterNoRegistrasi("");
+      return;
+    }
+    if (filterNoRegistrasi) {
+      const matchedJob = (initialJobs || []).find((j) => j.noRegistrasi === filterNoRegistrasi);
+      if (!matchedJob || getJobPositionName(matchedJob) !== val) {
+        setFilterNoRegistrasi("");
+      }
+    }
+  };
+
+  const positionSelectOptions = useMemo(() => {
+    const sourceJobs = filterNoRegistrasi
+      ? (initialJobs || []).filter((j) => j.noRegistrasi === filterNoRegistrasi)
+      : (initialJobs || []);
+
+    const uniquePositions = Array.from(
+      new Set(
+        sourceJobs
+          .filter((j) => j.status === "ACTIVE" && getJobPositionName(j))
+          .map((j) => getJobPositionName(j))
+      )
+    ).sort();
+
+    return [
+      { value: "", label: "Semua Posisi" },
+      ...uniquePositions.map((pos) => ({ value: pos, label: pos })),
+    ];
+  }, [initialJobs, filterNoRegistrasi]);
+
+  const noRegistrasiSelectOptions = useMemo(() => {
+    const sourceJobs = filterPosition
+      ? (initialJobs || []).filter((j) => getJobPositionName(j) === filterPosition)
+      : (initialJobs || []);
+
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Registrasi" },
+    ];
+    sourceJobs.forEach((j) => {
+      if (j.noRegistrasi && !seen.has(j.noRegistrasi)) {
+        seen.add(j.noRegistrasi);
+        opts.push({
+          value: j.noRegistrasi,
+          label: j.noRegistrasi,
+          subLabel: getJobPositionName(j) || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [initialJobs, filterPosition]);
+
+  const noFormB1SelectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Form B1" },
+    ];
+    (initialJobs || []).forEach((j) => {
+      const b1 = (j.noFormB1 || "").trim();
+      if (b1 && !seen.has(b1)) {
+        seen.add(b1);
+        opts.push({
+          value: b1,
+          label: b1,
+          subLabel: [j.noRegistrasi, getJobPositionName(j)].filter(Boolean).join(" • ") || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [initialJobs]);
+
+  const customerSelectOptions = useMemo(() => {
+    return [
+      { value: "", label: "Semua Customer" },
+      ...customers.map((c: any) => ({
+        value: c.id,
+        label: c.name,
+        subLabel: c.code || undefined,
+      })),
+    ];
+  }, [customers]);
 
   const hasActiveFilters = Boolean(
-    activeFilters.position || activeFilters.noFormB1 || activeFilters.startDate || activeFilters.endDate || activeFilters.customer
+    activeFilters.noRegistrasi || activeFilters.position || activeFilters.noFormB1 || activeFilters.startDate || activeFilters.endDate || activeFilters.customer
   );
 
   return (
@@ -428,48 +525,53 @@ export default function PipelineClient({
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-5 space-y-4 max-h-[70vh] overflow-y-auto">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">No. Registrasi</label>
+                <SearchableSelect
+                  options={noRegistrasiSelectOptions}
+                  value={filterNoRegistrasi}
+                  onChange={handleNoRegistrasiChange}
+                  placeholder="Semua No. Registrasi"
+                  searchPlaceholder="Cari No. Registrasi atau posisi..."
+                  debounceMs={250}
+                />
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Posisi Lowongan</label>
-                <select
+                <SearchableSelect
+                  options={positionSelectOptions}
                   value={filterPosition}
-                  onChange={(e) => setFilterPosition(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:border-primary focus:ring-1 focus:ring-primary outline-hidden bg-white text-slate-900"
-                >
-                  <option value="">Semua Posisi</option>
-                  {activePositions.map((pos: any) => (
-                    <option key={pos} value={pos}>
-                      {pos}
-                    </option>
-                  ))}
-                </select>
+                  onChange={handlePositionChange}
+                  placeholder="Semua Posisi"
+                  searchPlaceholder="Cari nama posisi lowongan..."
+                  debounceMs={250}
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">No. Form B1</label>
-                <input
-                  type="text"
-                  placeholder="Cari No. Form B1 (cth: B1/DPP/...)"
+                <SearchableSelect
+                  options={noFormB1SelectOptions}
                   value={filterNoFormB1}
-                  onChange={(e) => setFilterNoFormB1(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:border-primary focus:ring-1 focus:ring-primary outline-hidden bg-white text-slate-900"
+                  onChange={(val) => setFilterNoFormB1(val)}
+                  placeholder="Semua No. Form B1"
+                  searchPlaceholder="Cari No. Form B1 (cth: B1/DPP/...)..."
+                  debounceMs={250}
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Customer / Klien</label>
-                <select
+                <SearchableSelect
+                  options={customerSelectOptions}
                   value={filterCustomer}
-                  onChange={(e) => setFilterCustomer(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:border-primary focus:ring-1 focus:ring-primary outline-hidden bg-white text-slate-900"
-                >
-                  <option value="">Semua Customer</option>
-                  {customers.map((c: any) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setFilterCustomer(val)}
+                  placeholder="Semua Customer"
+                  searchPlaceholder="Cari nama customer / klien..."
+                  debounceMs={250}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">

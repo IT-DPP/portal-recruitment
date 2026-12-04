@@ -56,17 +56,41 @@ export async function PUT(request: NextRequest) {
   try {
     let storageBackend = "local";
 
-    if (isS3Configured()) {
-      await uploadBufferToS3(key, buffer, contentType);
-      storageBackend = "s3-r2";
-    } else {
+    const saveToLocalDisk = async () => {
       const targetPath = path.resolve(process.cwd(), "public", "uploads", key);
       const uploadsRoot = path.resolve(process.cwd(), "public", "uploads");
       if (!targetPath.startsWith(uploadsRoot + path.sep)) {
-        return new NextResponse("Invalid file path", { status: 400 });
+        return false;
       }
       await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
       await fs.promises.writeFile(targetPath, buffer);
+      return true;
+    };
+
+    if (isS3Configured()) {
+      try {
+        await uploadBufferToS3(key, buffer, contentType);
+        storageBackend = "s3-r2";
+      } catch (s3Error) {
+        if (process.env.NODE_ENV !== "production") {
+          console.warn(
+            "[Upload] S3/R2 tidak dapat dijangkau di environment development, fallback ke local disk (public/uploads):",
+            (s3Error as any)?.code || (s3Error as any)?.message || s3Error
+          );
+          const ok = await saveToLocalDisk();
+          if (!ok) {
+            return new NextResponse("Invalid file path", { status: 400 });
+          }
+          storageBackend = "local-fallback";
+        } else {
+          throw s3Error;
+        }
+      }
+    } else {
+      const ok = await saveToLocalDisk();
+      if (!ok) {
+        return new NextResponse("Invalid file path", { status: 400 });
+      }
     }
 
     await recordAuditLog({

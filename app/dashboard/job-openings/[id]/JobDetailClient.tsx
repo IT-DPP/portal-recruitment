@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, use } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -36,17 +36,39 @@ export default function JobDetailClient({
   siteSlas,
 }: JobDetailClientProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const modal = useModal();
   const [job, setJob] = useState<any>(initialJob);
   const [slaConfig, setSlaConfig] = useState<any>({});
+
+  const resolveTabParam = (param: string | null): "details" | "pipeline" | "hired" => {
+    if (param === "pipeline" || param === "hired" || param === "details") {
+      return param;
+    }
+    return "details";
+  };
 
   // For overdue feedback modal
   const [showFeedbackModal, setShowFeedbackModal] = useState<string | null>(
     null,
   );
   const [feedbackText, setFeedbackText] = useState("");
-  const [activeTab, setActiveTab] = useState<"details" | "pipeline" | "hired">("details");
+  const [activeTab, setActiveTab] = useState<"details" | "pipeline" | "hired">(() =>
+    resolveTabParam(searchParams.get("tab"))
+  );
   const [hiredCandidates, setHiredCandidates] = useState<any[]>([]);
+
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam) {
+      setActiveTab(resolveTabParam(tabParam));
+    }
+  }, [searchParams]);
+
+  const handleTabChange = (tab: "details" | "pipeline" | "hired") => {
+    setActiveTab(tab);
+    router.replace(`/dashboard/job-openings/${initialJob.id}?tab=${tab}`, { scroll: false });
+  };
 
   // B1 Form Edit State
   const [isEditingB1, setIsEditingB1] = useState(false);
@@ -207,7 +229,19 @@ export default function JobDetailClient({
         false,
       )
     ) {
-      saveJobState({ ...job, globalStatus: "Closed" });
+      try {
+        const { closeJobOpening } = await import("@/app/actions/job");
+        const res = await closeJobOpening(job.id);
+        if (res.success) {
+          saveJobState({ ...job, status: "CLOSED", globalStatus: "Closed" });
+          modal.alert("Berhasil", "Lowongan berhasil ditutup (CLOSED).");
+          window.location.reload();
+        } else {
+          modal.alert("Error", res.error || "Gagal menutup lowongan.");
+        }
+      } catch (e) {
+        modal.alert("Error", "Terjadi kesalahan sistem saat menutup lowongan.");
+      }
     }
   };
 
@@ -392,7 +426,7 @@ export default function JobDetailClient({
       {/* Tabs Navigation */}
       <div className="flex overflow-x-auto border-b border-table-border scrollbar-hide -mx-2 px-2">
         <button
-          onClick={() => setActiveTab("details")}
+          onClick={() => handleTabChange("details")}
           className={`flex items-center gap-2 px-6 py-3 text-sm font-bold border-b-2 transition-colors shrink-0 ${
             activeTab === "details"
               ? "border-primary text-primary"
@@ -402,7 +436,7 @@ export default function JobDetailClient({
           Job Details & SLA
         </button>
         <button
-          onClick={() => setActiveTab("pipeline")}
+          onClick={() => handleTabChange("pipeline")}
           className={`flex items-center gap-2 px-6 py-3 text-sm font-bold border-b-2 transition-colors shrink-0 ${
             activeTab === "pipeline"
               ? "border-primary text-primary"
@@ -412,7 +446,7 @@ export default function JobDetailClient({
           Candidate Pipeline
         </button>
         <button
-          onClick={() => setActiveTab("hired")}
+          onClick={() => handleTabChange("hired")}
           className={`flex items-center gap-2 px-6 py-3 text-sm font-bold border-b-2 transition-colors shrink-0 ${
             activeTab === "hired"
               ? "border-primary text-primary"
@@ -715,7 +749,7 @@ export default function JobDetailClient({
                     const hiredHistory = hc.history?.find((h: any) => 
                       h.stageName?.toLowerCase() === "hired" || 
                       h.note?.toLowerCase().includes("hired") || 
-                      h.stageId === "stage_8"
+                      h.stageId === "stage_10"
                     );
                     const hiredDate = hiredHistory 
                       ? new Date(hiredHistory.date || hiredHistory.createdAt).toLocaleDateString("id-ID") 

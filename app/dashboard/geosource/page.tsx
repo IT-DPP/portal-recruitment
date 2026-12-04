@@ -198,7 +198,7 @@ export default function GeoSourceDashboard() {
       }
 
       stats[cleanName].total++;
-      if (appStage === "stage_6" || appStage === "stage_7" || appStage === "HIRED") {
+      if (appStage === "stage_10" || appStage === "HIRED" || appStage === "Hired") {
         stats[cleanName].accepted++;
       } else if (appStage !== "Rejected" && appStage !== "REJECTED") {
         stats[cleanName].active++;
@@ -298,7 +298,7 @@ export default function GeoSourceDashboard() {
       const siteId = job?.siteId;
 
       let status = 'inProcess';
-      if (app.currentStage === "stage_6" || app.currentStage === "stage_7") {
+      if (app.currentStage === "stage_10" || app.currentStage === "HIRED" || app.currentStage === "Hired") {
         accepted++;
         status = 'accepted';
       } else if (app.currentStage === "Rejected") {

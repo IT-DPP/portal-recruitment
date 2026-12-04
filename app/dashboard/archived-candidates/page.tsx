@@ -11,6 +11,7 @@ export default async function ArchivedCandidatesPage() {
     <ArchivedCandidatesClient
       initialApplications={result.success ? result.data : []}
       initialPositions={result.success ? result.allPositions : []}
+      initialJobs={result.success ? result.allJobs : []}
       initialPagination={
         result.success
           ? result.pagination

@@ -39,6 +39,7 @@ export default function ExecutiveDashboard() {
 
   // Filter states
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [filterNoRegistrasi, setFilterNoRegistrasi] = useState("");
   const [filterPosition, setFilterPosition] = useState("");
   const [filterCustomer, setFilterCustomer] = useState("");
   const [filterNoFormB1, setFilterNoFormB1] = useState("");
@@ -47,6 +48,7 @@ export default function ExecutiveDashboard() {
   const [filterEndDate, setFilterEndDate] = useState("");
 
   const [activeFilters, setActiveFilters] = useState({
+    noRegistrasi: "",
     position: "",
     customer: "",
     noFormB1: "",
@@ -82,6 +84,7 @@ export default function ExecutiveDashboard() {
 
   const handleApplyFilter = () => {
     setActiveFilters({
+      noRegistrasi: filterNoRegistrasi,
       position: filterPosition,
       customer: filterCustomer,
       noFormB1: filterNoFormB1,
@@ -93,6 +96,7 @@ export default function ExecutiveDashboard() {
   };
 
   const clearFilters = () => {
+    setFilterNoRegistrasi("");
     setFilterPosition("");
     setFilterCustomer("");
     setFilterNoFormB1("");
@@ -100,6 +104,7 @@ export default function ExecutiveDashboard() {
     setFilterStartDate("");
     setFilterEndDate("");
     setActiveFilters({
+      noRegistrasi: "",
       position: "",
       customer: "",
       noFormB1: "",
@@ -114,6 +119,7 @@ export default function ExecutiveDashboard() {
   const filteredJobs = useMemo(() => {
     return jobs.filter(job => {
       let match = true;
+      if (activeFilters.noRegistrasi && job.noRegistrasi !== activeFilters.noRegistrasi) match = false;
       if (activeFilters.position && job.posisi !== activeFilters.position) match = false;
       if (activeFilters.customer && job.customerId !== activeFilters.customer) match = false;
       if (activeFilters.noFormB1) {
@@ -144,11 +150,12 @@ export default function ExecutiveDashboard() {
         }
       }
 
-      // If candidateName is filtered, ensure this job has at least one matching candidate application
+      // If candidateName is filtered (candidateId from SearchableSelect or name fallback), ensure this job has a matching application
       if (activeFilters.candidateName && match) {
         const qCand = activeFilters.candidateName.toLowerCase().trim();
         const hasMatchingCandidate = applications.some((app) => {
           if (app.jobId !== job.id) return false;
+          if (app.candidateId === activeFilters.candidateName) return true;
           const cand = candidates[app.candidateId];
           return cand?.fullName?.toLowerCase().includes(qCand);
         });
@@ -165,6 +172,7 @@ export default function ExecutiveDashboard() {
     return applications.filter(app => {
       if (!validJobIds.has(app.jobId)) return false;
       if (activeFilters.candidateName) {
+        if (app.candidateId === activeFilters.candidateName) return true;
         const cand = candidates[app.candidateId];
         const name = (cand?.fullName || "").toLowerCase();
         if (!name.includes(activeFilters.candidateName.toLowerCase().trim())) {
@@ -181,10 +189,10 @@ export default function ExecutiveDashboard() {
     const inPipeline = filteredApps.filter(
       (a) =>
         a.currentStage !== "Rejected" &&
-        a.currentStage !== "stage_7"
+        a.currentStage !== "stage_10"
     ).length;
     const employees = filteredApps.filter(
-      (a) => a.currentStage === "stage_7"
+      (a) => a.currentStage === "stage_10"
     ).length;
     const rejected = filteredApps.filter(
       (a) => a.currentStage === "Rejected"
@@ -197,7 +205,7 @@ export default function ExecutiveDashboard() {
     const pJobs = filteredJobs.filter((j) => j.priority === true).slice(0, 5);
     return pJobs.map((job) => {
       const jobApps = filteredApps.filter((a) => a.jobId === job.id);
-      const accepted = jobApps.filter((a) => a.currentStage === "stage_7").length;
+      const accepted = jobApps.filter((a) => a.currentStage === "stage_10").length;
       const rejected = jobApps.filter((a) => a.currentStage === "Rejected").length;
       const siteName =
         sites.find((s) => s.id === job.siteId)?.siteName || job.siteId || "-";
@@ -274,6 +282,62 @@ export default function ExecutiveDashboard() {
     new Set(jobs.filter((j) => j.globalStatus === "Active" && j.posisi).map((j) => j.posisi))
   ).sort();
 
+  const noRegistrasiOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Registrasi" },
+    ];
+    jobs.forEach((j) => {
+      if (j.noRegistrasi && !seen.has(j.noRegistrasi)) {
+        seen.add(j.noRegistrasi);
+        opts.push({
+          value: j.noRegistrasi,
+          label: j.noRegistrasi,
+          subLabel: j.posisi || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [jobs]);
+
+  const noFormB1Options = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Form B1" },
+    ];
+    jobs.forEach((j) => {
+      const b1 = (j.noFormB1 || "").trim();
+      if (b1 && !seen.has(b1)) {
+        seen.add(b1);
+        opts.push({
+          value: b1,
+          label: b1,
+          subLabel: [j.noRegistrasi, j.posisi].filter(Boolean).join(" • ") || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [jobs]);
+
+  const candidateOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const items: { value: string; label: string; subLabel?: string }[] = [];
+    applications.forEach((app) => {
+      const cand = candidates[app.candidateId];
+      if (cand && cand.fullName && !seen.has(app.candidateId)) {
+        seen.add(app.candidateId);
+        const job = jobs.find((j) => j.id === app.jobId);
+        items.push({
+          value: app.candidateId,
+          label: cand.fullName,
+          subLabel: [cand.nik ? `NIK: ${cand.nik}` : "", job?.posisi || ""].filter(Boolean).join(" • ") || undefined,
+        });
+      }
+    });
+    items.sort((a, b) => a.label.localeCompare(b.label, "id-ID"));
+    return [{ value: "", label: "Semua Kandidat" }, ...items];
+  }, [applications, candidates, jobs]);
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-[60vh]">
@@ -317,7 +381,7 @@ export default function ExecutiveDashboard() {
           >
             <Filter className="w-4 h-4" /> 
             Filters
-            {(activeFilters.position || activeFilters.customer || activeFilters.noFormB1 || activeFilters.candidateName || activeFilters.startDate || activeFilters.endDate) && (
+            {(activeFilters.noRegistrasi || activeFilters.position || activeFilters.customer || activeFilters.noFormB1 || activeFilters.candidateName || activeFilters.startDate || activeFilters.endDate) && (
               <span className="flex h-2 w-2 rounded-full bg-primary relative -top-1 -right-1"></span>
             )}
           </button>
@@ -447,26 +511,40 @@ export default function ExecutiveDashboard() {
               </button>
             </div>
             
-            <div className="p-6 space-y-5">
+            <div className="p-6 space-y-5 max-h-[70vh] overflow-y-auto">
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Registrasi</label>
+                <SearchableSelect
+                  options={noRegistrasiOptions}
+                  value={filterNoRegistrasi}
+                  onChange={(val) => setFilterNoRegistrasi(val)}
+                  placeholder="Semua No. Registrasi"
+                  searchPlaceholder="Cari No. Registrasi atau posisi..."
+                  debounceMs={250}
+                />
+              </div>
+
               <div>
                 <label className="block text-sm font-semibold text-black mb-1.5">No. Form B1</label>
-                <input
-                  type="text"
-                  placeholder="Cari No. Form B1 (cth: B1/DPP/...)"
+                <SearchableSelect
+                  options={noFormB1Options}
                   value={filterNoFormB1}
-                  onChange={(e) => setFilterNoFormB1(e.target.value)}
-                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                  onChange={(val) => setFilterNoFormB1(val)}
+                  placeholder="Semua No. Form B1"
+                  searchPlaceholder="Cari No. Form B1 (cth: B1/DPP/...)..."
+                  debounceMs={250}
                 />
               </div>
 
               <div>
                 <label className="block text-sm font-semibold text-black mb-1.5">Nama Kandidat</label>
-                <input
-                  type="text"
-                  placeholder="Cari nama lengkap kandidat..."
+                <SearchableSelect
+                  options={candidateOptions}
                   value={filterCandidateName}
-                  onChange={(e) => setFilterCandidateName(e.target.value)}
-                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                  onChange={(val) => setFilterCandidateName(val)}
+                  placeholder="Semua Kandidat"
+                  searchPlaceholder="Cari nama lengkap atau NIK kandidat..."
+                  debounceMs={250}
                 />
               </div>
 

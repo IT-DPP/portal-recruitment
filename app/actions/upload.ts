@@ -60,25 +60,35 @@ export async function uploadBase64File(
           : `staff-uploads/${auth.user.id}`;
       const objectKey = `${namespace}/${uniqueFilename}`;
 
-      await uploadBufferToS3(objectKey, buffer, detectedMime);
+      try {
+        await uploadBufferToS3(objectKey, buffer, detectedMime);
 
-      await recordAuditLog({
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-        actorRole: auth.user.role,
-        action: "DOCUMENT_UPLOADED",
-        entityType: "S3Object",
-        entityId: objectKey,
-        metadata: {
-          originalFilename: filename,
-          mimeType: detectedMime,
-          sizeBytes: buffer.byteLength,
-          storage: "S3_R2",
-        },
-      });
+        await recordAuditLog({
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          actorRole: auth.user.role,
+          action: "DOCUMENT_UPLOADED",
+          entityType: "S3Object",
+          entityId: objectKey,
+          metadata: {
+            originalFilename: filename,
+            mimeType: detectedMime,
+            sizeBytes: buffer.byteLength,
+            storage: "S3_R2",
+          },
+        });
 
-      const protectedUrl = `/api/file?key=${encodeURIComponent(objectKey)}`;
-      return { success: true, url: protectedUrl, objectKey };
+        const protectedUrl = `/api/file?key=${encodeURIComponent(objectKey)}`;
+        return { success: true, url: protectedUrl, objectKey };
+      } catch (s3Error) {
+        if (process.env.NODE_ENV === "production") {
+          throw s3Error;
+        }
+        console.warn(
+          "[uploadBase64File] S3/R2 tidak dapat dijangkau di development, fallback ke local disk:",
+          (s3Error as any)?.code || (s3Error as any)?.message || s3Error
+        );
+      }
     }
 
     // Local fallback only when S3/R2 env is not configured in local dev

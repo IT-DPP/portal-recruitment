@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useTransition } from "react";
+import React, { useState, useEffect, useTransition, useMemo } from "react";
 import Link from "next/link";
 import {
   Plus,
@@ -14,6 +14,7 @@ import {
   Loader2,
 } from "lucide-react";
 import PaginationBar from "@/components/ui/PaginationBar";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 import { useDebounce } from "@/hooks/useDebounce";
 import { getPaginatedJobOpenings } from "@/app/actions/job";
 
@@ -26,12 +27,16 @@ interface JobClientProps {
     limit: number;
   };
   customers?: any[];
+  registrationOptions?: { noRegistrasi: string; positionName?: string }[];
+  noFormB1Options?: { noFormB1: string; noRegistrasi?: string; positionName?: string }[];
 }
 
 export default function JobClient({
   initialData = [],
   initialPagination = { totalItems: 0, totalPages: 1, currentPage: 1, limit: 10 },
-  customers = []
+  customers = [],
+  registrationOptions = [],
+  noFormB1Options = [],
 }: JobClientProps) {
   const [jobs, setJobs] = useState<any[]>(initialData);
   const [pagination, setPagination] = useState(initialPagination);
@@ -43,12 +48,16 @@ export default function JobClient({
   const debouncedSearch = useDebounce(searchInput, 400);
 
   // Advanced Filters
+  const [filterNoRegistrasi, setFilterNoRegistrasi] = useState("");
+  const [filterNoFormB1, setFilterNoFormB1] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
   const [filterCustomer, setFilterCustomer] = useState("");
   const [filterStartDate, setFilterStartDate] = useState("");
   const [filterEndDate, setFilterEndDate] = useState("");
 
   const [activeFilters, setActiveFilters] = useState({
+    noRegistrasi: "",
+    noFormB1: "",
     status: "",
     customer: "",
     startDate: "",
@@ -73,6 +82,8 @@ export default function JobClient({
         page: currentPage,
         limit: itemsPerPage,
         search: debouncedSearch,
+        noRegistrasi: activeFilters.noRegistrasi,
+        noFormB1: activeFilters.noFormB1,
         status: activeFilters.status,
         customerId: activeFilters.customer,
         startDate: activeFilters.startDate,
@@ -97,8 +108,58 @@ export default function JobClient({
     return job.status || "";
   };
 
+  const noRegistrasiSelectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Registrasi" },
+    ];
+    registrationOptions.forEach((item) => {
+      if (item.noRegistrasi && !seen.has(item.noRegistrasi)) {
+        seen.add(item.noRegistrasi);
+        opts.push({
+          value: item.noRegistrasi,
+          label: item.noRegistrasi,
+          subLabel: item.positionName || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [registrationOptions]);
+
+  const noFormB1SelectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Form B1" },
+    ];
+    noFormB1Options.forEach((item) => {
+      const b1 = (item.noFormB1 || "").trim();
+      if (b1 && !seen.has(b1)) {
+        seen.add(b1);
+        opts.push({
+          value: b1,
+          label: b1,
+          subLabel: [item.noRegistrasi, item.positionName].filter(Boolean).join(" • ") || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [noFormB1Options]);
+
+  const customerSelectOptions = useMemo(() => {
+    return [
+      { value: "", label: "Semua Customer" },
+      ...customers.map((c) => ({
+        value: c.id,
+        label: c.name,
+        subLabel: c.code || undefined,
+      })),
+    ];
+  }, [customers]);
+
   const handleApplyFilter = () => {
     setActiveFilters({
+      noRegistrasi: filterNoRegistrasi,
+      noFormB1: filterNoFormB1,
       status: filterStatus,
       customer: filterCustomer,
       startDate: filterStartDate,
@@ -109,11 +170,15 @@ export default function JobClient({
   };
 
   const clearFilters = () => {
+    setFilterNoRegistrasi("");
+    setFilterNoFormB1("");
     setFilterStatus("");
     setFilterCustomer("");
     setFilterStartDate("");
     setFilterEndDate("");
     setActiveFilters({
+      noRegistrasi: "",
+      noFormB1: "",
       status: "",
       customer: "",
       startDate: "",
@@ -124,6 +189,8 @@ export default function JobClient({
   };
 
   const hasActiveFilters = Boolean(
+    activeFilters.noRegistrasi ||
+    activeFilters.noFormB1 ||
     activeFilters.status ||
     activeFilters.customer ||
     activeFilters.startDate ||
@@ -365,7 +432,7 @@ export default function JobClient({
 
       {isFilterModalOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex justify-center items-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             <div className="p-5 border-b border-table-border flex justify-between items-center bg-surface-container-lowest">
               <h3 className="text-lg font-bold text-on-surface flex items-center gap-2">
                 <Filter className="w-5 h-5 text-primary" /> Filter Job Openings
@@ -378,36 +445,59 @@ export default function JobClient({
               </button>
             </div>
             
-            <div className="p-6 space-y-5">
+            <div className="p-6 space-y-5 max-h-[70vh] overflow-y-auto">
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Registrasi</label>
+                <SearchableSelect
+                  options={noRegistrasiSelectOptions}
+                  value={filterNoRegistrasi}
+                  onChange={(val) => setFilterNoRegistrasi(val)}
+                  placeholder="Semua No. Registrasi"
+                  searchPlaceholder="Cari No. Registrasi atau posisi..."
+                  debounceMs={250}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Form B1</label>
+                <SearchableSelect
+                  options={noFormB1SelectOptions}
+                  value={filterNoFormB1}
+                  onChange={(val) => setFilterNoFormB1(val)}
+                  placeholder="Semua No. Form B1"
+                  searchPlaceholder="Cari No. Form B1 (cth: B1/DPP/...)..."
+                  debounceMs={250}
+                />
+              </div>
+
               <div>
                 <label className="block text-sm font-semibold text-black mb-1.5">Status</label>
-                <select
+                <SearchableSelect
+                  options={[
+                    { value: "", label: "Semua Status" },
+                    { value: "Draft", label: "Draft" },
+                    { value: "Active", label: "Active" },
+                    { value: "Overdue", label: "Overdue" },
+                    { value: "Closed", label: "Closed" },
+                  ]}
                   value={filterStatus}
-                  onChange={(e) => setFilterStatus(e.target.value)}
-                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none bg-white"
-                >
-                  <option value="">Semua Status</option>
-                  <option value="Draft">Draft</option>
-                  <option value="Active">Active</option>
-                  <option value="Overdue">Overdue</option>
-                  <option value="Closed">Closed</option>
-                </select>
+                  onChange={(val) => setFilterStatus(val)}
+                  placeholder="Semua Status"
+                  searchPlaceholder="Cari status lowongan..."
+                  debounceMs={250}
+                />
               </div>
 
               <div>
                 <label className="block text-sm font-semibold text-black mb-1.5">Customer</label>
-                <select
+                <SearchableSelect
+                  options={customerSelectOptions}
                   value={filterCustomer}
-                  onChange={(e) => setFilterCustomer(e.target.value)}
-                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none bg-white"
-                >
-                  <option value="">Semua Customer</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setFilterCustomer(val)}
+                  placeholder="Semua Customer"
+                  searchPlaceholder="Cari nama customer / klien..."
+                  debounceMs={250}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-4">

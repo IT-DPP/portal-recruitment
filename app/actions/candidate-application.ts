@@ -6,6 +6,7 @@ import { authOptions } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { v4 as uuidv4 } from "uuid";
 import { encryptField } from "@/lib/crypto";
+import { isJobQuotaFulfilled } from "@/lib/job-fulfillment";
 import { OfferingLetterStatus, McuFitnessStatus } from "@prisma/client";
 
 interface FileAttachment {
@@ -607,6 +608,21 @@ export async function resolveOfferDeclined(
         return { success: false, error: "Lowongan tujuan tidak ditemukan." };
       }
 
+      if (targetJob.status !== "ACTIVE") {
+        return { success: false, error: "Lowongan tujuan sudah tidak aktif atau ditutup (CLOSED)." };
+      }
+
+      const targetHiredCount = await prisma.application.count({
+        where: { jobId: targetJob.id, status: "HIRED", deletedAt: null },
+      });
+      if (isJobQuotaFulfilled(targetHiredCount, targetJob.jumlahPermintaan, targetJob.headcountTarget)) {
+        await prisma.jobOpening.update({
+          where: { id: targetJob.id },
+          data: { status: "CLOSED", headcountFulfilled: targetHiredCount },
+        });
+        return { success: false, error: "Kebutuhan kandidat pada lowongan tujuan sudah terpenuhi dan telah ditutup (CLOSED)." };
+      }
+
       const targetJobTitle = targetJob.position?.name || targetJob.positionName || "Posisi Baru";
       const targetJobRegistrationNo = targetJob.noRegistrasi || "-";
 
@@ -683,6 +699,7 @@ export async function getActiveJobOpeningsForMove(excludeJobId?: string) {
     const jobs = await prisma.jobOpening.findMany({
       where: {
         status: "ACTIVE",
+        deletedAt: null,
         ...(excludeJobId ? { id: { not: excludeJobId } } : {}),
       },
       include: {
@@ -690,13 +707,33 @@ export async function getActiveJobOpeningsForMove(excludeJobId?: string) {
         customer: true,
         site: true,
         department: true,
+        _count: {
+          select: {
+            applications: {
+              where: { status: "HIRED", deletedAt: null },
+            },
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     });
 
+    const openJobs = [];
+    for (const j of jobs) {
+      const hiredCount = j._count.applications;
+      if (isJobQuotaFulfilled(hiredCount, j.jumlahPermintaan, j.headcountTarget)) {
+        await prisma.jobOpening.update({
+          where: { id: j.id },
+          data: { status: "CLOSED", headcountFulfilled: hiredCount },
+        });
+        continue;
+      }
+      openJobs.push(j);
+    }
+
     return {
       success: true,
-      data: jobs.map((j) => ({
+      data: openJobs.map((j) => ({
         id: j.id,
         noRegistrasi: j.noRegistrasi || "-",
         positionName: j.position?.name || j.positionName || "Posisi Umum",

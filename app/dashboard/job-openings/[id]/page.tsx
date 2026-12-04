@@ -2,6 +2,7 @@ import React from "react";
 import prisma from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import { normalizeCandidateProfile } from "@/lib/crypto";
+import { isJobQuotaFulfilled } from "@/lib/job-fulfillment";
 import JobDetailClient from "./JobDetailClient";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +44,25 @@ export default async function JobDetailPage({
 
   if (!job) {
     notFound();
+  }
+
+  // Auto-close job if hired headcount already fulfills jumlahPermintaan
+  const hiredCount = (job.applications || []).filter(
+    (a) => a.status === "HIRED" && !a.deletedAt
+  ).length;
+  if (
+    job.status !== "CLOSED" &&
+    isJobQuotaFulfilled(hiredCount, job.jumlahPermintaan, job.headcountTarget)
+  ) {
+    await prisma.jobOpening.update({
+      where: { id: job.id },
+      data: {
+        status: "CLOSED",
+        headcountFulfilled: hiredCount,
+      },
+    });
+    job.status = "CLOSED";
+    job.headcountFulfilled = hiredCount;
   }
 
   const [sites, customers, provinces, cities, pipelineStages, siteSlas] = await Promise.all([

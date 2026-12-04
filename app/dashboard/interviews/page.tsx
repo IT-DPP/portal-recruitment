@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useTransition } from "react";
+import React, { useState, useEffect, useTransition, useMemo } from "react";
 import Link from "next/link";
 import { ArrowRight, Clock, AlertCircle, Search, Filter, X, Loader2 } from "lucide-react";
 import { getPaginatedInterviewsDashboardData } from "@/app/actions/job";
@@ -8,10 +8,18 @@ import PaginationBar from "@/components/ui/PaginationBar";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { useDebounce } from "@/hooks/useDebounce";
 
+interface InterviewJobOption {
+  id: string;
+  noRegistrasi: string;
+  noFormB1?: string;
+  positionName?: string;
+}
+
 export default function InterviewsPage() {
   const [interviews, setInterviews] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [allPositions, setAllPositions] = useState<string[]>([]);
+  const [allJobs, setAllJobs] = useState<InterviewJobOption[]>([]);
   const [pagination, setPagination] = useState({
     totalItems: 0,
     totalPages: 1,
@@ -24,12 +32,18 @@ export default function InterviewsPage() {
   const debouncedSearch = useDebounce(searchInput, 400);
 
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [filterNoRegistrasi, setFilterNoRegistrasi] = useState("");
   const [filterPosition, setFilterPosition] = useState("");
+  const [filterNoFormB1, setFilterNoFormB1] = useState("");
   const [filterCustomer, setFilterCustomer] = useState("");
+  const [filterSlaDeadlineDate, setFilterSlaDeadlineDate] = useState("");
 
   const [activeFilters, setActiveFilters] = useState({
+    noRegistrasi: "",
     position: "",
+    noFormB1: "",
     customer: "",
+    slaDeadlineDate: "",
   });
 
   // Pagination
@@ -43,14 +57,20 @@ export default function InterviewsPage() {
         page: currentPage,
         limit: itemsPerPage,
         search: debouncedSearch,
+        noRegistrasi: activeFilters.noRegistrasi,
         position: activeFilters.position,
+        noFormB1: activeFilters.noFormB1,
         customerId: activeFilters.customer,
+        slaDeadlineDate: activeFilters.slaDeadlineDate,
       });
 
       if (res.success && res.data) {
         setInterviews(res.data.interviews);
         setCustomers(res.data.customers);
         setAllPositions(res.data.allPositions);
+        if (res.data.allJobs) {
+          setAllJobs(res.data.allJobs);
+        }
         if (res.data.pagination) {
           setPagination(res.data.pagination);
         }
@@ -58,27 +78,128 @@ export default function InterviewsPage() {
     });
   }, [currentPage, itemsPerPage, debouncedSearch, activeFilters]);
 
+  const handleNoRegistrasiChange = (val: string) => {
+    setFilterNoRegistrasi(val);
+    if (val) {
+      const matchedJob = allJobs.find((j) => j.noRegistrasi === val);
+      if (matchedJob?.positionName) {
+        setFilterPosition(matchedJob.positionName);
+      }
+    }
+  };
+
+  const handlePositionChange = (val: string) => {
+    setFilterPosition(val);
+    if (!val) {
+      setFilterNoRegistrasi("");
+      return;
+    }
+    if (filterNoRegistrasi) {
+      const matchedJob = allJobs.find((j) => j.noRegistrasi === filterNoRegistrasi);
+      if (!matchedJob || matchedJob.positionName !== val) {
+        setFilterNoRegistrasi("");
+      }
+    }
+  };
+
+  const noRegistrasiSelectOptions = useMemo(() => {
+    const sourceJobs = filterPosition
+      ? allJobs.filter((j) => j.positionName === filterPosition)
+      : allJobs;
+
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Registrasi" },
+    ];
+    sourceJobs.forEach((j) => {
+      if (j.noRegistrasi && !seen.has(j.noRegistrasi)) {
+        seen.add(j.noRegistrasi);
+        opts.push({
+          value: j.noRegistrasi,
+          label: j.noRegistrasi,
+          subLabel: j.positionName || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [allJobs, filterPosition]);
+
+  const positionSelectOptions = useMemo(() => {
+    if (filterNoRegistrasi) {
+      const matchedPositions = Array.from(
+        new Set(
+          allJobs
+            .filter((j) => j.noRegistrasi === filterNoRegistrasi && j.positionName)
+            .map((j) => j.positionName as string)
+        )
+      ).sort();
+      return [
+        { value: "", label: "Semua Posisi" },
+        ...matchedPositions.map((pos) => ({ value: pos, label: pos })),
+      ];
+    }
+
+    return [
+      { value: "", label: "Semua Posisi" },
+      ...allPositions.map((pos) => ({ value: pos, label: pos })),
+    ];
+  }, [allJobs, allPositions, filterNoRegistrasi]);
+
+  const noFormB1SelectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string; subLabel?: string }[] = [
+      { value: "", label: "Semua No. Form B1" },
+    ];
+    allJobs.forEach((j) => {
+      const b1 = (j.noFormB1 || "").trim();
+      if (b1 && !seen.has(b1)) {
+        seen.add(b1);
+        opts.push({
+          value: b1,
+          label: b1,
+          subLabel: [j.noRegistrasi, j.positionName].filter(Boolean).join(" • ") || undefined,
+        });
+      }
+    });
+    return opts;
+  }, [allJobs]);
+
   const handleApplyFilter = () => {
     setActiveFilters({
+      noRegistrasi: filterNoRegistrasi,
       position: filterPosition,
+      noFormB1: filterNoFormB1,
       customer: filterCustomer,
+      slaDeadlineDate: filterSlaDeadlineDate,
     });
     setCurrentPage(1);
     setIsFilterModalOpen(false);
   };
 
   const clearFilters = () => {
+    setFilterNoRegistrasi("");
     setFilterPosition("");
+    setFilterNoFormB1("");
     setFilterCustomer("");
+    setFilterSlaDeadlineDate("");
     setActiveFilters({
+      noRegistrasi: "",
       position: "",
+      noFormB1: "",
       customer: "",
+      slaDeadlineDate: "",
     });
     setCurrentPage(1);
     setIsFilterModalOpen(false);
   };
 
-  const hasActiveFilters = Boolean(activeFilters.position || activeFilters.customer);
+  const hasActiveFilters = Boolean(
+    activeFilters.noRegistrasi ||
+    activeFilters.position ||
+    activeFilters.noFormB1 ||
+    activeFilters.customer ||
+    activeFilters.slaDeadlineDate
+  );
 
   return (
     <div className="w-full min-w-0 space-y-6 pb-12 flex flex-col h-[calc(100vh-100px)]">
@@ -264,7 +385,7 @@ export default function InterviewsPage() {
       {/* Filter Modal */}
       {isFilterModalOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex justify-center items-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             <div className="p-5 border-b border-table-border flex justify-between items-center bg-surface-container-lowest">
               <h3 className="text-lg font-bold text-on-surface flex items-center gap-2">
                 <Filter className="w-5 h-5 text-primary" /> Filter Interview
@@ -277,18 +398,39 @@ export default function InterviewsPage() {
               </button>
             </div>
             
-            <div className="p-6 space-y-5">
+            <div className="p-6 space-y-5 max-h-[70vh] overflow-y-auto">
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Registrasi</label>
+                <SearchableSelect
+                  options={noRegistrasiSelectOptions}
+                  value={filterNoRegistrasi}
+                  onChange={handleNoRegistrasiChange}
+                  placeholder="Semua No. Registrasi"
+                  searchPlaceholder="Cari No. Registrasi atau posisi..."
+                  debounceMs={250}
+                />
+              </div>
+
               <div>
                 <label className="block text-sm font-semibold text-black mb-1.5">Posisi Lowongan</label>
                 <SearchableSelect
-                  options={[
-                    { value: "", label: "Semua Posisi" },
-                    ...allPositions.map((pos) => ({ value: pos, label: pos }))
-                  ]}
+                  options={positionSelectOptions}
                   value={filterPosition}
-                  onChange={(val) => setFilterPosition(val)}
+                  onChange={handlePositionChange}
                   placeholder="Semua Posisi"
                   searchPlaceholder="Cari posisi lowongan..."
+                  debounceMs={250}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">No. Form B1</label>
+                <SearchableSelect
+                  options={noFormB1SelectOptions}
+                  value={filterNoFormB1}
+                  onChange={(val) => setFilterNoFormB1(val)}
+                  placeholder="Semua No. Form B1"
+                  searchPlaceholder="Cari No. Form B1 (cth: B1/DPP/...)..."
                   debounceMs={250}
                 />
               </div>
@@ -309,6 +451,16 @@ export default function InterviewsPage() {
                   placeholder="Semua Customer"
                   searchPlaceholder="Cari customer / klien..."
                   debounceMs={250}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-black mb-1.5">Tanggal SLA Deadline</label>
+                <input
+                  type="date"
+                  value={filterSlaDeadlineDate}
+                  onChange={(e) => setFilterSlaDeadlineDate(e.target.value)}
+                  className="w-full px-3 py-2 border border-outline-variant rounded-xl text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none"
                 />
               </div>
             </div>

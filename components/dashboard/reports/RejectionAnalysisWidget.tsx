@@ -11,6 +11,9 @@ const STAGE_LABELS: Record<string, string> = {
   stage_5: "Interview User",
   stage_6: "Offering",
   stage_7: "MCU",
+  stage_8: "Training",
+  stage_9: "Induction",
+  stage_10: "PKWT",
   Rejected: "Unknown",
 };
 
@@ -22,6 +25,9 @@ const STAGE_COLORS: Record<string, { bg: string; text: string; border: string }>
   stage_5: { bg: "bg-teal-50", text: "text-teal-700", border: "border-teal-200" },
   stage_6: { bg: "bg-emerald-50", text: "text-emerald-700", border: "border-emerald-200" },
   stage_7: { bg: "bg-green-50", text: "text-green-700", border: "border-green-200" },
+  stage_8: { bg: "bg-lime-50", text: "text-lime-700", border: "border-lime-200" },
+  stage_9: { bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200" },
+  stage_10: { bg: "bg-emerald-50", text: "text-emerald-800", border: "border-emerald-300" },
 };
 
 interface Application {

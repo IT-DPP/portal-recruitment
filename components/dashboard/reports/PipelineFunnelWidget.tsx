@@ -10,7 +10,10 @@ const STAGES = [
   { id: "stage_4", title: "Technical Test", color: "#0288D1", light: "#e1f5fe", step: "04", sla: "5 Hari" },
   { id: "stage_5", title: "Interview User", color: "#0097A7", light: "#e0f7fa", step: "05", sla: "5 Hari" },
   { id: "stage_6", title: "Offering", color: "#00796B", light: "#e0f2f1", step: "06", sla: "3 Hari" },
-  { id: "stage_7", title: "MCU (Selesai)", color: "#2E7D32", light: "#e8f5e9", step: "07", sla: "5 Hari" },
+  { id: "stage_7", title: "MCU", color: "#00897B", light: "#e0f2f1", step: "07", sla: "5 Hari" },
+  { id: "stage_8", title: "Training", color: "#43A047", light: "#e8f5e9", step: "08", sla: "No Limit" },
+  { id: "stage_9", title: "Induction", color: "#388E3C", light: "#e8f5e9", step: "09", sla: "No Limit" },
+  { id: "stage_10", title: "PKWT (Hired)", color: "#2E7D32", light: "#e8f5e9", step: "10", sla: "No Limit" },
 ];
 
 interface Application {

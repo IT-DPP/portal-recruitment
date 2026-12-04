@@ -116,27 +116,34 @@ export async function GET(request: NextRequest) {
 
     // 1. Check remote S3 / Cloudflare R2 if configured
     if (isS3Configured()) {
-      const r2Object = await getObjectFromS3(key);
-      if (r2Object) {
-        const mimeType = r2Object.contentType || getMimeTypeFromKey(key);
+      try {
+        const r2Object = await getObjectFromS3(key);
+        if (r2Object) {
+          const mimeType = r2Object.contentType || getMimeTypeFromKey(key);
 
-        await recordAuditLog({
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          actorRole: auth.user.role,
-          action: "DOCUMENT_ACCESSED",
-          entityType: "S3Object",
-          entityId: key,
-        });
+          await recordAuditLog({
+            actorId: auth.user.id,
+            actorEmail: auth.user.email,
+            actorRole: auth.user.role,
+            action: "DOCUMENT_ACCESSED",
+            entityType: "S3Object",
+            entityId: key,
+          });
 
-        return new NextResponse(new Uint8Array(r2Object.buffer), {
-          status: 200,
-          headers: {
-            "Content-Type": mimeType,
-            "Content-Disposition": `${dispositionType}; filename="${fileName}"`,
-            "Cache-Control": "private, max-age=3600",
-          },
-        });
+          return new NextResponse(new Uint8Array(r2Object.buffer), {
+            status: 200,
+            headers: {
+              "Content-Type": mimeType,
+              "Content-Disposition": `${dispositionType}; filename="${fileName}"`,
+              "Cache-Control": "private, max-age=3600",
+            },
+          });
+        }
+      } catch (s3Error) {
+        console.warn(
+          `[File API] Gagal mengambil objek S3/R2 untuk key "${key}", cek fallback lokal:`,
+          (s3Error as any)?.code || (s3Error as any)?.message || s3Error
+        );
       }
     }
 
