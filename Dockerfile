@@ -28,7 +28,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 # Compile Prisma seed scripts to plain CommonJS so they can run in the minimal runtime image
-RUN npx tsc prisma/seed-essential.ts prisma/seed-dummy.ts \
+RUN npx tsc prisma/seed-essential.ts prisma/seed-dummy.ts prisma/seed-prod-users.ts \
   --outDir prisma/dist \
   --module commonjs \
   --target es2020 \

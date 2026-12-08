@@ -7,20 +7,31 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('Start seeding essential data...');
 
-  const hashedPassword = await bcrypt.hash('password', 10);
-  
-  // Seed Superadmin
-  const admin = await prisma.user.upsert({
-    where: { email: 'admin@example.com' },
-    update: {},
-    create: {
-      email: 'admin@example.com',
-      name: 'Super Admin',
-      password: hashedPassword,
-      role: 'ADMIN',
-    },
-  });
-  console.log(`Created admin user with id: ${admin.id}`);
+  const defaultPassword = (process.env.SEED_DEFAULT_PASSWORD || 'Dpp@2026!').trim();
+  const hashedPassword = await bcrypt.hash(defaultPassword, 10);
+
+  // Seed Production Staff Accounts (Admin + 4 Recruiters)
+  const staffAccounts = [
+    { email: 'admin@dpp.co.id', name: 'Super Admin', role: 'ADMIN' as const },
+    { email: 'deo@dpp.co.id', name: 'Deo', role: 'RECRUITER' as const },
+    { email: 'indra@dpp.co.id', name: 'Indra', role: 'RECRUITER' as const },
+    { email: 'nisa@dpp.co.id', name: 'Nisa', role: 'RECRUITER' as const },
+    { email: 'hilmi@dpp.co.id', name: 'Hilmi', role: 'RECRUITER' as const },
+  ];
+
+  for (const acc of staffAccounts) {
+    const user = await prisma.user.upsert({
+      where: { email: acc.email },
+      update: {},
+      create: {
+        email: acc.email,
+        name: acc.name,
+        password: hashedPassword,
+        role: acc.role,
+      },
+    });
+    console.log(`Ensured ${acc.role} user: ${user.email} (id: ${user.id})`);
+  }
 
 
 
