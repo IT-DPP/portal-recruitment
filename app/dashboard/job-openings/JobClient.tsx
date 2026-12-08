@@ -108,6 +108,40 @@ export default function JobClient({
     return job.status || "";
   };
 
+  const getTableStatusBadgeClass = (job: any) => {
+    const s = (job.status || "").toUpperCase();
+    if (s === "ACTIVE") {
+      return "bg-emerald-100 text-emerald-800 border border-emerald-300";
+    }
+    if (s === "CLOSED") {
+      return "bg-gray-600 text-white border border-gray-600";
+    }
+    if (s === "OVERDUE") {
+      return "bg-red-100 text-red-700 border border-red-200";
+    }
+    if (s === "DRAFT") {
+      return "bg-amber-100 text-amber-800 border border-amber-200";
+    }
+    return "bg-gray-500 text-white border border-gray-500";
+  };
+
+  const getCardStatusBadgeClass = (job: any) => {
+    const s = (job.status || "").toUpperCase();
+    if (s === "ACTIVE") {
+      return "bg-emerald-500 text-white";
+    }
+    if (s === "CLOSED") {
+      return "bg-gray-500 text-white";
+    }
+    if (s === "OVERDUE") {
+      return "bg-rose-500 text-white";
+    }
+    if (s === "DRAFT") {
+      return "bg-amber-500 text-white";
+    }
+    return "bg-gray-500 text-white";
+  };
+
   const noRegistrasiSelectOptions = useMemo(() => {
     const seen = new Set<string>();
     const opts: { value: string; label: string; subLabel?: string }[] = [
@@ -333,7 +367,10 @@ export default function JobClient({
                             <div className="text-[11px] text-on-surface-variant">{job.city?.name}</div>
                           </td>
                           <td className="px-6 py-4">
-                            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-700">
+                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${getTableStatusBadgeClass(job)}`}>
+                              {(job.status || "").toUpperCase() === "ACTIVE" && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              )}
                               {getDynamicGlobalStatus(job)}
                             </span>
                           </td>
@@ -355,7 +392,7 @@ export default function JobClient({
                   {jobs.map((job) => (
                     <div key={job.id} className="bg-white border border-table-border rounded-xl p-5 hover:shadow-md transition-all flex flex-col group relative overflow-hidden">
                       <div className="absolute top-0 right-0">
-                        <div className="text-white text-[9px] font-bold uppercase tracking-wider px-3 py-1 rounded-bl-lg shadow-sm bg-gray-500">
+                        <div className={`text-[9px] font-bold uppercase tracking-wider px-3 py-1 rounded-bl-lg shadow-sm ${getCardStatusBadgeClass(job)}`}>
                           {getDynamicGlobalStatus(job)}
                         </div>
                       </div>
