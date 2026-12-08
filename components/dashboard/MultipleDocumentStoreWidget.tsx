@@ -49,8 +49,8 @@ export default function MultipleDocumentStoreWidget({
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      setFileError("Ukuran file melebihi batas 10MB.");
+    if (file.size > 5 * 1024 * 1024) {
+      setFileError("Ukuran file melebihi batas 5MB.");
       setSelectedFile(null);
       return;
     }
@@ -145,7 +145,7 @@ export default function MultipleDocumentStoreWidget({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
-                Pilih File (PDF, PNG, JPG) <span className="text-red-500">*</span>
+                Pilih File (PDF, PNG, JPG • Max 5MB) <span className="text-red-500">*</span>
               </label>
               <div className="relative">
                 <input
