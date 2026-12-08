@@ -183,22 +183,76 @@ export default function ExecutiveDashboard() {
     });
   }, [applications, validJobIds, activeFilters.candidateName, candidates]);
 
-  // ── Summary Stats ──
+  // ── Summary Stats (7-card Executive Row, excluding MP Open) ──
   const summaryData = useMemo(() => {
     const totalCandidates = filteredApps.length;
-    const inPipeline = filteredApps.filter(
+    const inPipelineApps = filteredApps.filter(
       (a) =>
         a.currentStage !== "Rejected" &&
-        a.currentStage !== "stage_10"
+        a.currentStage !== "stage_10" &&
+        a.status !== "WITHDRAWN"
+    );
+    const inPipeline = inPipelineApps.length;
+    const mpClosed = filteredApps.filter(
+      (a) => a.currentStage === "stage_10" || a.status === "HIRED"
     ).length;
-    const employees = filteredApps.filter(
-      (a) => a.currentStage === "stage_10"
-    ).length;
-    const rejected = filteredApps.filter(
-      (a) => a.currentStage === "Rejected"
-    ).length;
-    return { totalCandidates, inPipeline, employees, rejected };
-  }, [filteredApps]);
+
+    const now = new Date();
+    const jobsById = new Map(filteredJobs.map((j) => [j.id, j]));
+    let overdue = 0;
+    let onSchedule = 0;
+
+    for (const app of inPipelineApps) {
+      const job = jobsById.get(app.jobId);
+      const currentTimeline = job?.timeline?.find(
+        (t) => t.id === app.currentStage
+      );
+      const isOverdue =
+        job?.globalStatus === "OVERDUE" ||
+        job?.globalStatus === "Overdue" ||
+        Boolean(
+          currentTimeline &&
+            currentTimeline.status !== "Completed" &&
+            (now > new Date(currentTimeline.deadlineDate) ||
+              currentTimeline.overdueNotes)
+        );
+      if (isOverdue) {
+        overdue += 1;
+      } else {
+        onSchedule += 1;
+      }
+    }
+
+    const penambahanJobs = filteredJobs.filter((j) =>
+      (j.statusPermintaan || "").toLowerCase().includes("penambahan")
+    );
+    const pergantianJobs = filteredJobs.filter((j) =>
+      (j.statusPermintaan || "").toLowerCase().includes("pergantian")
+    );
+
+    const b1Penambahan = penambahanJobs.length;
+    const b1PenambahanMp = penambahanJobs.reduce(
+      (sum, j) => sum + (j.jumlahPermintaan || 0),
+      0
+    );
+    const b1Pergantian = pergantianJobs.length;
+    const b1PergantianMp = pergantianJobs.reduce(
+      (sum, j) => sum + (j.jumlahPermintaan || 0),
+      0
+    );
+
+    return {
+      totalCandidates,
+      inPipeline,
+      mpClosed,
+      overdue,
+      onSchedule,
+      b1Penambahan,
+      b1PenambahanMp,
+      b1Pergantian,
+      b1PergantianMp,
+    };
+  }, [filteredApps, filteredJobs]);
 
   // ── Priority Jobs ──
   const priorityJobs = useMemo<PriorityJob[]>(() => {
@@ -459,7 +513,7 @@ export default function ExecutiveDashboard() {
 
       {/* ── Section 1: Summary Stats ── */}
       <section>
-        <SectionLabel label="Ringkasan Kandidat" />
+        <SectionLabel label="Ringkasan Rekrutmen" />
         <SummaryWidgets data={summaryData} />
       </section>
       
