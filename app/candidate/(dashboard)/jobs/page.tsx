@@ -16,12 +16,14 @@ export default async function CandidateJobsPage({ searchParams }: { searchParams
 
   const session = await getServerSession(authOptions);
   
-  const [jobsRes, provincesRes, deptsRes, profileRes] = await Promise.all([
+  // Jalankan getPublicJobs lebih dulu agar lowongan yang kuotanya sudah terpenuhi
+  // otomatis disinkronkan ke status CLOSED sebelum getCandidateProfile dibaca.
+  const [jobsRes, provincesRes, deptsRes] = await Promise.all([
     getPublicJobs(q, province, undefined, department),
     getProvinces(),
     getDepartments(),
-    getCandidateProfile()
   ]);
+  const profileRes = await getCandidateProfile();
 
   const profile = profileRes.success ? profileRes.data as any : null;
   

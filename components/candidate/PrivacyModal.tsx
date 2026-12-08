@@ -40,9 +40,9 @@ export default function PrivacyModal() {
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm animate-in fade-in duration-300"
     >
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-300">
+      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-300">
         {/* Header Ribbon */}
-        <div className="bg-linear-to-r from-[#0A2540] to-[#12365C] p-6 text-white relative">
+        <div className="bg-linear-to-r from-[#0A2540] to-[#12365C] p-6 text-white relative shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0 text-white shadow-sm">
               <ShieldCheck className="w-7 h-7 text-emerald-400" />
@@ -52,16 +52,16 @@ export default function PrivacyModal() {
                 Kepatuhan UU PDP No. 27 / 2022
               </span>
               <h3 className="text-lg font-bold text-white tracking-tight leading-snug">
-                Pemberitahuan Privasi & Pelindungan Data
+                Pemberitahuan Privasi &amp; Ketentuan Rekrutmen
               </h3>
             </div>
           </div>
         </div>
 
         {/* Content Body */}
-        <div className="p-6 space-y-4">
+        <div className="p-6 space-y-4 overflow-y-auto">
           <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-            Selamat datang di Portal Rekrutmen <strong>PT Dian Pandu Pratama</strong>. Untuk menjamin transparansi serta kenyamanan Anda selama proses seleksi, kami sampaikan ketentuan pemanfaatan data pribadi Anda:
+            Selamat datang di Portal Rekrutmen <strong>PT Dian Pandu Pratama</strong>. Untuk menjamin transparansi serta kenyamanan Anda selama proses seleksi, kami sampaikan ketentuan pemanfaatan data pribadi dan aturan lamaran Anda:
           </p>
 
           <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs text-slate-700">
@@ -93,8 +93,23 @@ export default function PrivacyModal() {
             </div>
           </div>
 
+          {/* Company Recruitment Rule: 1 Job Opening per NIK */}
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
+            <div className="w-9 h-9 rounded-full bg-amber-100 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+              <Lock className="w-4 h-4" />
+            </div>
+            <div className="flex-1">
+              <h4 className="font-bold text-amber-950 text-xs sm:text-sm leading-snug">
+                Aturan Rekrutmen Perusahaan: Pembatasan 1 Lowongan per NIK
+              </h4>
+              <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+                Berdasarkan regulasi rekrutmen perusahaan, setiap kandidat (berdasarkan <strong>NIK</strong>) hanya diperbolehkan memiliki <strong>1 proses lamaran aktif</strong>. Anda tidak dapat melamar ke lowongan lain selama proses lamaran masih berjalan, dan dapat melamar lowongan lain apabila proses seleksi berakhir (tidak lolos/ditolak) atau lowongan tersebut telah ditutup/kebutuhannya terpenuhi.
+              </p>
+            </div>
+          </div>
+
           <p className="text-[11px] text-slate-500 italic">
-            Dengan melanjutkan akses ke akun kandidat Anda, Anda menyetujui pemrosesan data di atas demi kelancaran proses rekrutmen.
+            Dengan melanjutkan akses ke akun kandidat Anda, Anda menyetujui pemrosesan data dan aturan rekrutmen di atas demi kelancaran proses seleksi.
           </p>
 
           <div className="pt-2">

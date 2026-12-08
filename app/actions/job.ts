@@ -80,6 +80,8 @@ async function syncJobHeadcountAndStatus(
     revalidatePath("/dashboard/talent-pool");
     revalidatePath("/jobs");
     revalidatePath("/candidate/jobs");
+    revalidatePath("/candidate/history");
+    revalidatePath("/candidate/past-applications");
   }
 
   return { hiredCount, onSiteCount, autoClosed: shouldAutoClose, isFulfilled };
@@ -716,6 +718,8 @@ export async function closeJobOpening(id: string) {
     revalidatePath("/dashboard/talent-pool");
     revalidatePath("/jobs");
     revalidatePath("/candidate/jobs");
+    revalidatePath("/candidate/history");
+    revalidatePath("/candidate/past-applications");
 
     return { success: true, data: updated };
   } catch (error) {
@@ -986,6 +990,9 @@ export async function updateApplicationStage(appId: string, targetStageId: strin
     revalidatePath(`/dashboard/pipeline`);
     revalidatePath(`/dashboard/job-openings`);
     revalidatePath(`/dashboard/job-openings/${app.jobId}`);
+    revalidatePath(`/candidate/jobs`);
+    revalidatePath(`/candidate/history`);
+    revalidatePath(`/candidate/past-applications`);
 
     await recordAuditLog({
       actorId: auth.user.id,
@@ -1375,6 +1382,17 @@ export async function applyToJob(jobId: string) {
       return { success: false, error: "Harap lengkapi profil dan dokumen Anda sebelum melamar." };
     }
 
+    if (profile.isBlacklisted) {
+      return {
+        success: false,
+        error: "Akun Anda saat ini masuk dalam daftar blacklist sehingga tidak dapat melamar lowongan pekerjaan.",
+      };
+    }
+
+    // Pastikan semua lowongan yang kuotanya sudah terpenuhi langsung ditutup (CLOSED)
+    // agar kandidat yang belum diterima pada lowongan tersebut dapat melamar lowongan lain.
+    await syncFulfilledOpenJobs();
+
     const rawCandidateNik = profile.nik?.trim();
     const candidateNik = decryptField(rawCandidateNik) || "";
     if (!candidateNik) {
@@ -1385,7 +1403,8 @@ export async function applyToJob(jobId: string) {
     }
     const candidateNikHash = hashField(candidateNik);
 
-    // Aturan Seleksi Perusahaan: 1 kandidat hanya boleh melamar ke 1 lowongan aktif (dicek via blind index / NIK)
+    // Aturan Seleksi Perusahaan: 1 kandidat hanya boleh memiliki 1 lamaran aktif pada lowongan yang masih terbuka
+    // (lamaran REJECTED, WITHDRAWN, dihapus, atau pada lowongan CLOSED/kuota terpenuhi TIDAK memblokir)
     const nikMatchConditions = [
       ...(candidateNikHash ? [{ nikHash: candidateNikHash }] : []),
       ...(rawCandidateNik ? [{ nik: rawCandidateNik }] : []),
@@ -1394,13 +1413,32 @@ export async function applyToJob(jobId: string) {
 
     const existingActiveApp = await prisma.application.findFirst({
       where: {
-        OR: [
-          { candidateProfileId: profile.id },
-          { candidateProfile: { OR: nikMatchConditions } },
+        deletedAt: null,
+        AND: [
+          {
+            OR: [
+              { candidateProfileId: profile.id },
+              { candidateProfile: { OR: nikMatchConditions } },
+            ],
+          },
+          {
+            OR: [
+              {
+                status: "ACTIVE",
+                job: {
+                  status: { in: ["ACTIVE", "OVERDUE"] },
+                  deletedAt: null,
+                },
+              },
+              {
+                status: "HIRED",
+                job: {
+                  deletedAt: null,
+                },
+              },
+            ],
+          },
         ],
-        status: {
-          in: ["ACTIVE", "HIRED"],
-        },
       },
       include: {
         job: {
@@ -1420,7 +1458,10 @@ export async function applyToJob(jobId: string) {
 
       return {
         success: false,
-        error: `Sesuai aturan rekrutmen perusahaan, setiap kandidat hanya dapat melamar pada 1 lowongan pekerjaan yang sedang aktif. Anda saat ini masih terdaftar dalam proses seleksi aktif untuk posisi "${activeJobTitle}" (No. Registrasi: ${activeJobRef}).`,
+        error:
+          existingActiveApp.status === "HIRED"
+            ? `Anda saat ini berstatus diterima (Hired) untuk posisi "${activeJobTitle}" (No. Registrasi: ${activeJobRef}), sehingga tidak dapat melamar ke lowongan lain.`
+            : `Sesuai aturan rekrutmen perusahaan, setiap kandidat hanya dapat melamar pada 1 lowongan pekerjaan yang sedang aktif. Anda saat ini masih terdaftar dalam proses seleksi aktif untuk posisi "${activeJobTitle}" (No. Registrasi: ${activeJobRef}).`,
       };
     }
 
@@ -1428,6 +1469,7 @@ export async function applyToJob(jobId: string) {
     const alreadyAppliedThisJob = await prisma.application.findFirst({
       where: {
         jobId,
+        deletedAt: null,
         candidateProfile: {
           OR: nikMatchConditions,
         },
@@ -2918,6 +2960,9 @@ export async function bulkAdvanceApplicationStage(
     for (const jId of Array.from(affectedJobIds)) {
       revalidatePath(`/dashboard/job-openings/${jId}`);
     }
+    revalidatePath("/candidate/jobs");
+    revalidatePath("/candidate/history");
+    revalidatePath("/candidate/past-applications");
 
     await recordAuditLog({
       actorId: auth.user.id,
@@ -3008,6 +3053,9 @@ export async function bulkRejectApplications(
     for (const jId of Array.from(affectedJobIds)) {
       revalidatePath(`/dashboard/job-openings/${jId}`);
     }
+    revalidatePath("/candidate/jobs");
+    revalidatePath("/candidate/history");
+    revalidatePath("/candidate/past-applications");
 
     await recordAuditLog({
       actorId: auth.user.id,

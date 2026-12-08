@@ -24,6 +24,7 @@ export async function getCandidateProfile() {
         province: true,
         city: true,
         applications: {
+          where: { deletedAt: null },
           include: {
             currentStage: true,
             job: {
