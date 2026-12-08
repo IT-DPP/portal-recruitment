@@ -32,6 +32,7 @@ import {
   MASTER_REJECTION_MESSAGE,
 } from "@/lib/masterData";
 import HiredCandidateStageAccordions from "@/components/dashboard/HiredCandidateStageAccordions";
+import MultipleDocumentStoreWidget from "@/components/dashboard/MultipleDocumentStoreWidget";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export default function AdvancedDocumentVerificationPage({
@@ -385,103 +386,213 @@ export default function AdvancedDocumentVerificationPage({
           setMcuHasilFile(getSecureUrl(foundApp.mcu.hasilFile) || null);
           setMcuFollowUpFile(getSecureUrl(foundApp.mcu.followUpFile) || null);
         }
-        // Training Docs
-        if (foundApp.trainingDocs && Array.isArray(foundApp.trainingDocs)) {
-          setTrainingDocs(
-            foundApp.trainingDocs.map((d: any) => ({
-              ...d,
-              file: getSecureUrl(d.file) || d.file,
-              base64: getSecureUrl(d.base64 || d.file) || d.base64,
-            })),
+        const resolveFileUrl = (fileObj: any): string | undefined => {
+          if (!fileObj) return undefined;
+          if (typeof fileObj === "string") return fileObj;
+          const rawUrl =
+            (typeof fileObj.base64 === "string" ? fileObj.base64 : undefined) ||
+            (typeof fileObj.fileUrl === "string" ? fileObj.fileUrl : undefined);
+          if (
+            fileObj.objectKey &&
+            (!rawUrl ||
+              rawUrl.includes(process.env.NEXT_PUBLIC_S3_ENDPOINT || "9000") ||
+              rawUrl.startsWith("blob:"))
+          ) {
+            return `/api/file?key=${encodeURIComponent(fileObj.objectKey)}`;
+          }
+          return rawUrl;
+        };
+
+        const normalizeStoredDoc = (
+          d: any,
+          fallbackTitle: string,
+          idx: number,
+          fallbackDate?: string,
+        ) => {
+          const nested =
+            d?.file && typeof d.file === "object" && !(d.file instanceof File)
+              ? d.file
+              : null;
+          const objectKey = d?.objectKey || nested?.objectKey;
+          const url = resolveFileUrl({
+            objectKey,
+            base64: typeof d?.base64 === "string" ? d.base64 : nested?.base64,
+            fileUrl:
+              typeof d?.fileUrl === "string" ? d.fileUrl : nested?.fileUrl,
+          });
+          return {
+            id:
+              d?.id ||
+              `doc-${fallbackTitle.toLowerCase().replace(/\s+/g, "-")}-${idx}`,
+            title: d?.title || d?.name || nested?.name || fallbackTitle,
+            name: d?.name || nested?.name || d?.title || fallbackTitle,
+            base64: url,
+            fileUrl: url,
+            type: d?.type || nested?.type || "application/pdf",
+            objectKey,
+            createdAt: d?.createdAt || fallbackDate || new Date().toISOString(),
+          };
+        };
+
+        // Hydrate Training schedule & documents (merged cleanly with legacy trainingUser.file)
+        if (foundApp.trainingUser) {
+          setTrainingDate(foundApp.trainingUser.date || "");
+          setTrainingFile(getSecureUrl(foundApp.trainingUser.file) || null);
+          setTrainingHistory(
+            Array.isArray(foundApp.trainingUser.history)
+              ? foundApp.trainingUser.history
+              : [],
           );
-        } else if (foundApp.trainingUser?.file) {
-          setTrainingDocs([
-            {
-              id: "legacy-train",
-              title: "Bukti Training",
-              name: foundApp.trainingUser.file.name || "Berkas Training",
-              base64: getSecureUrl(foundApp.trainingUser.file),
-              type: foundApp.trainingUser.file.type || "application/pdf",
-              createdAt: foundApp.trainingUser.date || new Date().toISOString(),
-            },
-          ]);
+        }
+        {
+          const loadedTrainingDocs = Array.isArray(foundApp.trainingDocs)
+            ? foundApp.trainingDocs.map((d: any, idx: number) =>
+                normalizeStoredDoc(
+                  d,
+                  "Dokumen Training",
+                  idx,
+                  foundApp.trainingUser?.date,
+                ),
+              )
+            : [];
+          if (foundApp.trainingUser?.file) {
+            const legacyDoc = normalizeStoredDoc(
+              {
+                id: "legacy-train",
+                title:
+                  foundApp.trainingUser.file.title ||
+                  "Bukti Pelaksanaan Training",
+                ...foundApp.trainingUser.file,
+              },
+              "Bukti Pelaksanaan Training",
+              0,
+              foundApp.trainingUser.date,
+            );
+            const alreadyIncluded = loadedTrainingDocs.some(
+              (doc: any) =>
+                (legacyDoc.objectKey && doc.objectKey === legacyDoc.objectKey) ||
+                (doc.name === legacyDoc.name && doc.base64 === legacyDoc.base64),
+            );
+            if (!alreadyIncluded) {
+              loadedTrainingDocs.push(legacyDoc);
+            }
+          }
+          setTrainingDocs(loadedTrainingDocs);
+          if (!foundApp.trainingUser?.file && loadedTrainingDocs.length > 0) {
+            setTrainingFile(loadedTrainingDocs[loadedTrainingDocs.length - 1]);
+          }
         }
 
-        // Induction Docs
-        if (foundApp.inductionDocs && Array.isArray(foundApp.inductionDocs)) {
-          setInductionDocs(
-            foundApp.inductionDocs.map((d: any) => ({
-              ...d,
-              file: getSecureUrl(d.file) || d.file,
-              base64: getSecureUrl(d.base64 || d.file) || d.base64,
-            })),
+        // Hydrate Induction schedule & documents (merged cleanly with legacy induction.file)
+        if (foundApp.induction) {
+          setInductionDate(foundApp.induction.date || "");
+          setInductionFile(getSecureUrl(foundApp.induction.file) || null);
+          setInductionHistory(
+            Array.isArray(foundApp.induction.history)
+              ? foundApp.induction.history
+              : [],
           );
-        } else if (foundApp.induction?.file) {
-          setInductionDocs([
-            {
-              id: "legacy-ind",
-              title: "Bukti Induksi",
-              name: foundApp.induction.file.name || "Berkas Induksi",
-              base64: getSecureUrl(foundApp.induction.file),
-              type: foundApp.induction.file.type || "application/pdf",
-              createdAt: foundApp.induction.date || new Date().toISOString(),
-            },
-          ]);
+        }
+        {
+          const loadedInductionDocs = Array.isArray(foundApp.inductionDocs)
+            ? foundApp.inductionDocs.map((d: any, idx: number) =>
+                normalizeStoredDoc(
+                  d,
+                  "Dokumen Induksi",
+                  idx,
+                  foundApp.induction?.date,
+                ),
+              )
+            : [];
+          if (foundApp.induction?.file) {
+            const legacyDoc = normalizeStoredDoc(
+              {
+                id: "legacy-ind",
+                title:
+                  foundApp.induction.file.title || "Bukti Pelaksanaan Induksi",
+                ...foundApp.induction.file,
+              },
+              "Bukti Pelaksanaan Induksi",
+              0,
+              foundApp.induction.date,
+            );
+            const alreadyIncluded = loadedInductionDocs.some(
+              (doc: any) =>
+                (legacyDoc.objectKey && doc.objectKey === legacyDoc.objectKey) ||
+                (doc.name === legacyDoc.name && doc.base64 === legacyDoc.base64),
+            );
+            if (!alreadyIncluded) {
+              loadedInductionDocs.push(legacyDoc);
+            }
+          }
+          setInductionDocs(loadedInductionDocs);
+          if (!foundApp.induction?.file && loadedInductionDocs.length > 0) {
+            setInductionFile(
+              loadedInductionDocs[loadedInductionDocs.length - 1],
+            );
+          }
         }
 
         // PKWT Docs
-        if (foundApp.pkwtDocs && Array.isArray(foundApp.pkwtDocs)) {
+        if (
+          foundApp.pkwtDocs &&
+          Array.isArray(foundApp.pkwtDocs) &&
+          foundApp.pkwtDocs.length > 0
+        ) {
           setPkwtDocs(
-            foundApp.pkwtDocs.map((d: any) => ({
-              ...d,
-              file: getSecureUrl(d.file) || d.file,
-              base64: getSecureUrl(d.base64 || d.file) || d.base64,
-            })),
+            foundApp.pkwtDocs.map((d: any, idx: number) =>
+              normalizeStoredDoc(d, "Dokumen PKWT", idx, foundApp.pkwt?.startDate),
+            ),
           );
         } else if (foundApp.pkwt?.file) {
           const legacyDocs = [
-            {
-              id: "legacy-pkwt-1",
-              title: "Berkas PKWT Signed",
-              name: foundApp.pkwt.file.name || "PKWT Signed",
-              base64: getSecureUrl(foundApp.pkwt.file),
-              type: foundApp.pkwt.file.type || "application/pdf",
-              createdAt: foundApp.pkwt.startDate || new Date().toISOString(),
-            },
+            normalizeStoredDoc(
+              {
+                id: "legacy-pkwt-1",
+                title: "Berkas PKWT Signed",
+                ...foundApp.pkwt.file,
+              },
+              "Berkas PKWT Signed",
+              0,
+              foundApp.pkwt.startDate,
+            ),
             ...(foundApp.pkwt.safetyFile
               ? [
-                  {
-                    id: "legacy-pkwt-2",
-                    title: "Safety Induction",
-                    name: foundApp.pkwt.safetyFile.name || "Safety File",
-                    base64: getSecureUrl(foundApp.pkwt.safetyFile),
-                    type: foundApp.pkwt.safetyFile.type || "application/pdf",
-                    createdAt: new Date().toISOString(),
-                  },
+                  normalizeStoredDoc(
+                    {
+                      id: "legacy-pkwt-2",
+                      title: "Safety Induction",
+                      ...foundApp.pkwt.safetyFile,
+                    },
+                    "Safety Induction",
+                    1,
+                  ),
                 ]
               : []),
             ...(foundApp.pkwt.neopFile
               ? [
-                  {
-                    id: "legacy-pkwt-3",
-                    title: "Berkas NEOP",
-                    name: foundApp.pkwt.neopFile.name || "NEOP File",
-                    base64: getSecureUrl(foundApp.pkwt.neopFile),
-                    type: foundApp.pkwt.neopFile.type || "application/pdf",
-                    createdAt: new Date().toISOString(),
-                  },
+                  normalizeStoredDoc(
+                    {
+                      id: "legacy-pkwt-3",
+                      title: "Berkas NEOP",
+                      ...foundApp.pkwt.neopFile,
+                    },
+                    "Berkas NEOP",
+                    2,
+                  ),
                 ]
               : []),
             ...(foundApp.pkwt.mcuFile
               ? [
-                  {
-                    id: "legacy-pkwt-4",
-                    title: "Berkas MCU Akhir",
-                    name: foundApp.pkwt.mcuFile.name || "MCU Akhir",
-                    base64: getSecureUrl(foundApp.pkwt.mcuFile),
-                    type: foundApp.pkwt.mcuFile.type || "application/pdf",
-                    createdAt: new Date().toISOString(),
-                  },
+                  normalizeStoredDoc(
+                    {
+                      id: "legacy-pkwt-4",
+                      title: "Berkas MCU Akhir",
+                      ...foundApp.pkwt.mcuFile,
+                    },
+                    "Berkas MCU Akhir",
+                    3,
+                  ),
                 ]
               : []),
           ];
@@ -631,27 +742,29 @@ export default function AdvancedDocumentVerificationPage({
 
   const uploadPendingFile = async (fileObj: any) => {
     if (fileObj && fileObj.file instanceof File && !fileObj.objectKey) {
+      const { file: rawFile, ...restMeta } = fileObj;
       try {
-        const file = fileObj.file;
         const { getUploadUrl } =
           await import("@/app/actions/candidate-profile");
         const folderPath = `applications/${job.id}/${profile.id}/${application.currentStageId}`;
         const { uploadUrl, objectKey, publicUrl } = await getUploadUrl(
-          file.name,
-          file.type,
+          rawFile.name,
+          rawFile.type,
           folderPath,
         );
         if (uploadUrl) {
           const res = await fetch(uploadUrl, {
             method: "PUT",
-            body: file,
-            headers: { "Content-Type": file.type },
+            body: rawFile,
+            headers: { "Content-Type": rawFile.type },
           });
           if (res.ok) {
             return {
-              name: file.name,
+              ...restMeta,
+              name: rawFile.name,
               base64: publicUrl,
-              type: file.type,
+              fileUrl: publicUrl,
+              type: rawFile.type,
               objectKey: objectKey,
             };
           }
@@ -665,34 +778,56 @@ export default function AdvancedDocumentVerificationPage({
         const reader = new FileReader();
         reader.onload = (e) =>
           resolve({
-            name: fileObj.name,
+            ...restMeta,
+            name: rawFile.name || fileObj.name,
             base64: e.target?.result,
-            type: fileObj.type,
+            fileUrl: e.target?.result,
+            type: rawFile.type || fileObj.type,
           });
-        reader.readAsDataURL(fileObj.file);
+        reader.readAsDataURL(rawFile);
       });
     }
     return fileObj;
   };
 
-  const uploadAllPendingFiles = async (obj: any): Promise<any> => {
+  const uploadAllPendingFiles = async (
+    obj: any,
+    uploadedCache: Map<File, Promise<any>> = new Map(),
+  ): Promise<any> => {
     if (!obj) return obj;
     if (obj instanceof File) return obj; // do not traverse raw File objects
 
     if (Array.isArray(obj)) {
-      return Promise.all(obj.map((item) => uploadAllPendingFiles(item)));
+      return Promise.all(
+        obj.map((item) => uploadAllPendingFiles(item, uploadedCache)),
+      );
     }
+
+    const dedupedUpload = async (fileObj: any) => {
+      const rawFile: File = fileObj.file;
+      let pending = uploadedCache.get(rawFile);
+      if (!pending) {
+        pending = uploadPendingFile(fileObj);
+        uploadedCache.set(rawFile, pending);
+      }
+      const uploaded = await pending;
+      const { file: _ignored, ...restMeta } = fileObj;
+      return {
+        ...restMeta,
+        ...uploaded,
+      };
+    };
 
     if (typeof obj === "object") {
       if (obj.file instanceof File) {
-        return await uploadPendingFile(obj);
+        return await dedupedUpload(obj);
       }
       const newObj: any = {};
       for (const key in obj) {
         if (obj[key] && obj[key].file instanceof File) {
-          newObj[key] = await uploadPendingFile(obj[key]);
+          newObj[key] = await dedupedUpload(obj[key]);
         } else {
-          newObj[key] = await uploadAllPendingFiles(obj[key]);
+          newObj[key] = await uploadAllPendingFiles(obj[key], uploadedCache);
         }
       }
       return newObj;
@@ -736,6 +871,25 @@ export default function AdvancedDocumentVerificationPage({
 
       if (res.success) {
         setApplication(uploadedAppData);
+        if (Array.isArray(uploadedAppData.trainingDocs)) {
+          setTrainingDocs(uploadedAppData.trainingDocs);
+          setTrainingFile(
+            uploadedAppData.trainingDocs[uploadedAppData.trainingDocs.length - 1] ||
+              uploadedAppData.trainingUser?.file ||
+              null,
+          );
+        }
+        if (Array.isArray(uploadedAppData.inductionDocs)) {
+          setInductionDocs(uploadedAppData.inductionDocs);
+          setInductionFile(
+            uploadedAppData.inductionDocs[uploadedAppData.inductionDocs.length - 1] ||
+              uploadedAppData.induction?.file ||
+              null,
+          );
+        }
+        if (Array.isArray(uploadedAppData.pkwtDocs)) {
+          setPkwtDocs(uploadedAppData.pkwtDocs);
+        }
       } else {
         throw new Error(res.error || "Gagal menyimpan ke database");
       }
@@ -811,17 +965,21 @@ export default function AdvancedDocumentVerificationPage({
         followUpFile: mcuFollowUpFile,
       };
     } else if (isTrainingUser) {
+      const latestTrainingFile =
+        trainingDocs[trainingDocs.length - 1] || trainingFile || null;
       updatedApp.trainingDocs = trainingDocs;
       updatedApp.trainingUser = {
         date: trainingDate,
-        file: trainingFile,
+        file: latestTrainingFile,
         history: trainingHistory,
       };
     } else if (isInduction) {
+      const latestInductionFile =
+        inductionDocs[inductionDocs.length - 1] || inductionFile || null;
       updatedApp.inductionDocs = inductionDocs;
       updatedApp.induction = {
         date: inductionDate,
-        file: inductionFile,
+        file: latestInductionFile,
         history: inductionHistory,
       };
     } else if (isPkwt) {
@@ -910,17 +1068,21 @@ export default function AdvancedDocumentVerificationPage({
         followUpFile: mcuFollowUpFile,
       };
     } else if (isTrainingUser) {
+      const latestTrainingFile =
+        trainingDocs[trainingDocs.length - 1] || trainingFile || null;
       updatedApp.trainingDocs = trainingDocs;
       updatedApp.trainingUser = {
         date: trainingDate,
-        file: trainingFile,
+        file: latestTrainingFile,
         history: trainingHistory,
       };
     } else if (isInduction) {
+      const latestInductionFile =
+        inductionDocs[inductionDocs.length - 1] || inductionFile || null;
       updatedApp.inductionDocs = inductionDocs;
       updatedApp.induction = {
         date: inductionDate,
-        file: inductionFile,
+        file: latestInductionFile,
         history: inductionHistory,
       };
     } else if (isPkwt) {
@@ -1092,22 +1254,20 @@ export default function AdvancedDocumentVerificationPage({
     }
 
     if (isTrainingUser) {
-      const hasDocs = trainingDocs && trainingDocs.length > 0;
-      const hasScheduleAndFile = trainingDate && trainingFile;
-      if (!hasDocs && !hasScheduleAndFile) {
+      const hasDocs = (trainingDocs && trainingDocs.length > 0) || Boolean(trainingFile);
+      if (!trainingDate || !hasDocs) {
         window.alert(
-          "Anda harus melengkapi seluruh form pada stage Training (Tanggal Pelaksanaan dan Bukti Pengajuan/Pelaksanaan Training) sebelum melanjutkan ke tahap berikutnya.",
+          "Anda harus melengkapi seluruh form pada stage Training (Tanggal Pelaksanaan dan minimal 1 Dokumen Training) sebelum melanjutkan ke tahap berikutnya.",
         );
         return;
       }
     }
 
     if (isInduction) {
-      const hasDocs = inductionDocs && inductionDocs.length > 0;
-      const hasScheduleAndFile = inductionDate && inductionFile;
-      if (!hasDocs && !hasScheduleAndFile) {
+      const hasDocs = (inductionDocs && inductionDocs.length > 0) || Boolean(inductionFile);
+      if (!inductionDate || !hasDocs) {
         window.alert(
-          "Anda harus melengkapi seluruh form pada stage Induksi (Tanggal Pelaksanaan dan Bukti Pengajuan/Pelaksanaan Induksi) sebelum melanjutkan ke tahap berikutnya.",
+          "Anda harus melengkapi seluruh form pada stage Induksi (Tanggal Pelaksanaan dan minimal 1 Dokumen Induksi) sebelum melanjutkan ke tahap berikutnya.",
         );
         return;
       }
@@ -1546,36 +1706,21 @@ export default function AdvancedDocumentVerificationPage({
     }
   };
 
-  const handleTrainingFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      processUploadedFile(file, (data) => setTrainingFile(data));
-    }
-  };
-
-  const handleTrainingFileDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      processUploadedFile(file, (data) => setTrainingFile(data));
-    }
-  };
-
-  const handleUpdateTrainingSchedule = () => {
+  const handleUpdateTrainingSchedule = async () => {
     if (!trainingDate) {
       window.alert("Silakan pilih tanggal training terlebih dahulu.");
       return;
     }
+    let nextHistory = trainingHistory;
     if (trainingHistory.length === 0) {
-      setTrainingHistory([
+      nextHistory = [
         {
           originalDate: trainingDate,
           revisedDate: "-",
           status: "Scheduled",
           reason: "-",
         },
-      ]);
+      ];
     } else {
       if (!trainingReason) {
         window.alert("Please provide a reason for changing the schedule.");
@@ -1594,43 +1739,59 @@ export default function AdvancedDocumentVerificationPage({
         status: "Scheduled",
         reason: trainingReason,
       });
-      setTrainingHistory(newHistory);
+      nextHistory = newHistory;
       setTrainingReason("");
     }
+    setTrainingHistory(nextHistory);
+    const latestFile =
+      trainingDocs[trainingDocs.length - 1] || trainingFile || null;
+    await safeSaveApplications(
+      {
+        ...application,
+        trainingDocs,
+        trainingUser: {
+          date: trainingDate,
+          file: latestFile,
+          history: nextHistory,
+        },
+      },
+      true,
+    );
   };
 
-  const handleInductionFileUpload = (
-    e: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      processUploadedFile(file, (data) => setInductionFile(data));
-    }
+  const handleTrainingDocsUpdate = async (newDocs: any[]) => {
+    setTrainingDocs(newDocs);
+    const latestFile = newDocs[newDocs.length - 1] || null;
+    setTrainingFile(latestFile);
+    await safeSaveApplications(
+      {
+        ...application,
+        trainingDocs: newDocs,
+        trainingUser: {
+          date: trainingDate,
+          file: latestFile,
+          history: trainingHistory,
+        },
+      },
+      false,
+    );
   };
 
-  const handleInductionFileDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      processUploadedFile(file, (data) => setInductionFile(data));
-    }
-  };
-
-  const handleUpdateInductionSchedule = () => {
+  const handleUpdateInductionSchedule = async () => {
     if (!inductionDate) {
       window.alert("Silakan pilih tanggal induksi terlebih dahulu.");
       return;
     }
+    let nextHistory = inductionHistory;
     if (inductionHistory.length === 0) {
-      setInductionHistory([
+      nextHistory = [
         {
           originalDate: inductionDate,
           revisedDate: "-",
           status: "Scheduled",
           reason: "-",
         },
-      ]);
+      ];
     } else {
       if (!inductionReason) {
         window.alert("Please provide a reason for changing the schedule.");
@@ -1649,9 +1810,42 @@ export default function AdvancedDocumentVerificationPage({
         status: "Scheduled",
         reason: inductionReason,
       });
-      setInductionHistory(newHistory);
+      nextHistory = newHistory;
       setInductionReason("");
     }
+    setInductionHistory(nextHistory);
+    const latestFile =
+      inductionDocs[inductionDocs.length - 1] || inductionFile || null;
+    await safeSaveApplications(
+      {
+        ...application,
+        inductionDocs,
+        induction: {
+          date: inductionDate,
+          file: latestFile,
+          history: nextHistory,
+        },
+      },
+      true,
+    );
+  };
+
+  const handleInductionDocsUpdate = async (newDocs: any[]) => {
+    setInductionDocs(newDocs);
+    const latestFile = newDocs[newDocs.length - 1] || null;
+    setInductionFile(latestFile);
+    await safeSaveApplications(
+      {
+        ...application,
+        inductionDocs: newDocs,
+        induction: {
+          date: inductionDate,
+          file: latestFile,
+          history: inductionHistory,
+        },
+      },
+      false,
+    );
   };
 
   const handlePkwtFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2055,28 +2249,104 @@ export default function AdvancedDocumentVerificationPage({
                 hasilFile: mcuHasilFile,
                 followUpFile: mcuFollowUpFile,
               }}
+              trainingData={{
+                date: trainingDate,
+                history: trainingHistory,
+              }}
+              onTrainingDateSave={async (newDate) => {
+                setTrainingDate(newDate);
+                const nextHistory =
+                  trainingHistory.length === 0
+                    ? [
+                        {
+                          originalDate: newDate,
+                          revisedDate: "-",
+                          status: "Scheduled",
+                          reason: "-",
+                        },
+                      ]
+                    : [
+                        ...trainingHistory.slice(0, -1),
+                        {
+                          ...trainingHistory[trainingHistory.length - 1],
+                          revisedDate: newDate,
+                          status: "Rescheduled",
+                        },
+                        {
+                          originalDate: newDate,
+                          revisedDate: "-",
+                          status: "Scheduled",
+                          reason: "Diperbarui dari Rekapitulasi",
+                        },
+                      ];
+                setTrainingHistory(nextHistory);
+                await safeSaveApplications(
+                  {
+                    ...application,
+                    trainingDocs,
+                    trainingUser: {
+                      date: newDate,
+                      file: trainingDocs[trainingDocs.length - 1] || trainingFile || null,
+                      history: nextHistory,
+                    },
+                  },
+                  false,
+                );
+              }}
+              inductionData={{
+                date: inductionDate,
+                history: inductionHistory,
+              }}
+              onInductionDateSave={async (newDate) => {
+                setInductionDate(newDate);
+                const nextHistory =
+                  inductionHistory.length === 0
+                    ? [
+                        {
+                          originalDate: newDate,
+                          revisedDate: "-",
+                          status: "Scheduled",
+                          reason: "-",
+                        },
+                      ]
+                    : [
+                        ...inductionHistory.slice(0, -1),
+                        {
+                          ...inductionHistory[inductionHistory.length - 1],
+                          revisedDate: newDate,
+                          status: "Rescheduled",
+                        },
+                        {
+                          originalDate: newDate,
+                          revisedDate: "-",
+                          status: "Scheduled",
+                          reason: "Diperbarui dari Rekapitulasi",
+                        },
+                      ];
+                setInductionHistory(nextHistory);
+                await safeSaveApplications(
+                  {
+                    ...application,
+                    inductionDocs,
+                    induction: {
+                      date: newDate,
+                      file: inductionDocs[inductionDocs.length - 1] || inductionFile || null,
+                      history: nextHistory,
+                    },
+                  },
+                  false,
+                );
+              }}
               trainingDocs={trainingDocs}
-              onTrainingDocsChange={(newDocs) => {
-                setTrainingDocs(newDocs);
-                safeSaveApplications(
-                  { ...application, trainingDocs: newDocs },
-                  true,
-                );
-              }}
+              onTrainingDocsChange={handleTrainingDocsUpdate}
               inductionDocs={inductionDocs}
-              onInductionDocsChange={(newDocs) => {
-                setInductionDocs(newDocs);
-                safeSaveApplications(
-                  { ...application, inductionDocs: newDocs },
-                  true,
-                );
-              }}
+              onInductionDocsChange={handleInductionDocsUpdate}
               pkwtDocs={pkwtDocs}
               onPkwtDocsChange={(newDocs) => {
                 setPkwtDocs(newDocs);
                 safeSaveApplications(
                   { ...application, pkwtDocs: newDocs },
-                  true,
+                  false,
                 );
               }}
               onPreviewFile={(fileObj) => {
@@ -3414,58 +3684,13 @@ export default function AdvancedDocumentVerificationPage({
                 )}
 
                 <div className="border-t border-table-border pt-6 mt-4">
-                  <label className="block text-sm font-bold text-black mb-3">
-                    Upload Bukti Pengajuan Training User
-                  </label>
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                    onDrop={handleTrainingFileDrop}
-                    className="relative border-2 border-dashed border-outline-variant hover:border-primary/50 hover:bg-surface-container-low transition-colors rounded-xl p-8 flex flex-col items-center justify-center text-center bg-surface-container-lowest"
-                  >
-                    <input
-                      type="file"
-                      className="absolute inset-0 opacity-0 cursor-pointer"
-                      accept=".pdf, .png, .jpg, .jpeg"
-                      onChange={handleTrainingFileUpload}
-                    />
-                    <UploadCloud className="w-10 h-10 text-on-surface-variant mb-3" />
-                    <p className="text-base font-semibold text-black mb-1">
-                      Drag & Drop bukti pengajuan
-                    </p>
-                    <p className="text-sm text-on-surface-variant">
-                      atau klik area ini untuk menelusuri komputer Anda
-                    </p>
-                    <p className="text-xs text-on-surface-variant mt-2 font-mono">
-                      PDF, PNG, JPG, JPEG (Max 2MB)
-                    </p>
-                  </div>
-
-                  {trainingFile && (
-                    <div className="mt-4 border border-outline-variant rounded-xl overflow-hidden h-[300px] relative group">
-                      {trainingFile.type === "application/pdf" ? (
-                        <iframe
-                          src={trainingFile.base64}
-                          className="w-full h-full border-none bg-white"
-                          title="Bukti Pengajuan Training User"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-2">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={trainingFile.base64}
-                            alt="Bukti Training"
-                            className="max-w-full max-h-full object-contain"
-                          />
-                        </div>
-                      )}
-                      <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-xs px-3 py-2 truncate backdrop-blur-sm">
-                        {trainingFile.name}
-                      </div>
-                    </div>
-                  )}
+                  <MultipleDocumentStoreWidget
+                    stageNumber={8}
+                    stageName="Training"
+                    documents={trainingDocs}
+                    onDocumentsChange={handleTrainingDocsUpdate}
+                    onPreviewFile={(fileObj) => setCustomPreviewFile(fileObj)}
+                  />
                 </div>
               </div>
             </div>
@@ -3547,58 +3772,13 @@ export default function AdvancedDocumentVerificationPage({
                 )}
 
                 <div className="border-t border-table-border pt-6 mt-4">
-                  <label className="block text-sm font-bold text-black mb-3">
-                    Upload Bukti Pengajuan Induksi
-                  </label>
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                    onDrop={handleInductionFileDrop}
-                    className="relative border-2 border-dashed border-outline-variant hover:border-primary/50 hover:bg-surface-container-low transition-colors rounded-xl p-8 flex flex-col items-center justify-center text-center bg-surface-container-lowest"
-                  >
-                    <input
-                      type="file"
-                      className="absolute inset-0 opacity-0 cursor-pointer"
-                      accept=".pdf, .png, .jpg, .jpeg"
-                      onChange={handleInductionFileUpload}
-                    />
-                    <UploadCloud className="w-10 h-10 text-on-surface-variant mb-3" />
-                    <p className="text-base font-semibold text-black mb-1">
-                      Drag & Drop bukti pengajuan
-                    </p>
-                    <p className="text-sm text-on-surface-variant">
-                      atau klik area ini untuk menelusuri komputer Anda
-                    </p>
-                    <p className="text-xs text-on-surface-variant mt-2 font-mono">
-                      PDF, PNG, JPG, JPEG (Max 2MB)
-                    </p>
-                  </div>
-
-                  {inductionFile && (
-                    <div className="mt-4 border border-outline-variant rounded-xl overflow-hidden h-[300px] relative group">
-                      {inductionFile.type === "application/pdf" ? (
-                        <iframe
-                          src={inductionFile.base64}
-                          className="w-full h-full border-none bg-white"
-                          title="Bukti Pengajuan Induksi"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-2">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={inductionFile.base64}
-                            alt="Bukti Induksi"
-                            className="max-w-full max-h-full object-contain"
-                          />
-                        </div>
-                      )}
-                      <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-xs px-3 py-2 truncate backdrop-blur-sm">
-                        {inductionFile.name}
-                      </div>
-                    </div>
-                  )}
+                  <MultipleDocumentStoreWidget
+                    stageNumber={9}
+                    stageName="Induction"
+                    documents={inductionDocs}
+                    onDocumentsChange={handleInductionDocsUpdate}
+                    onPreviewFile={(fileObj) => setCustomPreviewFile(fileObj)}
+                  />
                 </div>
               </div>
             </div>

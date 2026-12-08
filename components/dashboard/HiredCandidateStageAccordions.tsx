@@ -72,6 +72,27 @@ interface HiredCandidateStageAccordionsProps {
     hasilFile?: any;
     followUpFile?: any;
   };
+  // Stages 8 & 9 Schedule Info
+  trainingData?: {
+    date?: string;
+    history?: {
+      originalDate: string;
+      revisedDate: string;
+      status: string;
+      reason: string;
+    }[];
+  };
+  onTrainingDateSave?: (newDate: string) => void;
+  inductionData?: {
+    date?: string;
+    history?: {
+      originalDate: string;
+      revisedDate: string;
+      status: string;
+      reason: string;
+    }[];
+  };
+  onInductionDateSave?: (newDate: string) => void;
   // Stages 8, 9, 10 Document Stores
   trainingDocs: StoredDocument[];
   onTrainingDocsChange: (docs: StoredDocument[]) => void;
@@ -92,6 +113,10 @@ export default function HiredCandidateStageAccordions({
   userInterviewData,
   offeringData,
   mcuData,
+  trainingData,
+  onTrainingDateSave,
+  inductionData,
+  onInductionDateSave,
   trainingDocs,
   onTrainingDocsChange,
   inductionDocs,
@@ -100,6 +125,16 @@ export default function HiredCandidateStageAccordions({
   onPkwtDocsChange,
   onPreviewFile,
 }: HiredCandidateStageAccordionsProps) {
+  const [editTrainingDate, setEditTrainingDate] = useState(trainingData?.date || "");
+  const [editInductionDate, setEditInductionDate] = useState(inductionData?.date || "");
+
+  React.useEffect(() => {
+    setEditTrainingDate(trainingData?.date || "");
+  }, [trainingData?.date]);
+
+  React.useEffect(() => {
+    setEditInductionDate(inductionData?.date || "");
+  }, [inductionData?.date]);
   // Determine which accordion should be open by default
   const [openStages, setOpenStages] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {
@@ -619,7 +654,72 @@ export default function HiredCandidateStageAccordions({
         </button>
 
         {openStages.stage_8 && (
-          <div className="p-5 border-t border-slate-100 bg-white">
+          <div className="p-5 border-t border-slate-100 bg-white space-y-5">
+            {/* Tanggal Pelaksanaan Training */}
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="flex-1">
+                  <p className="font-bold text-slate-600 uppercase tracking-wider text-[10px] flex items-center gap-1.5 mb-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-primary" /> Tanggal Pelaksanaan Training
+                  </p>
+                  {onTrainingDateSave ? (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="date"
+                        value={editTrainingDate}
+                        onChange={(e) => setEditTrainingDate(e.target.value)}
+                        className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => onTrainingDateSave(editTrainingDate)}
+                        disabled={!editTrainingDate || editTrainingDate === (trainingData?.date || "")}
+                        className="px-3.5 py-2 bg-primary hover:bg-primary-container text-white text-xs font-bold rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        Simpan Tanggal
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="font-semibold text-slate-900 text-xs">{trainingData?.date || "-"}</p>
+                  )}
+                </div>
+                {trainingData?.date && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                    <CheckCircle className="w-3.5 h-3.5" /> Terjadwal: {trainingData.date}
+                  </span>
+                )}
+              </div>
+
+              {trainingData?.history && trainingData.history.length > 0 && (
+                <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-100/80 text-[10px] uppercase font-bold text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2">Original Date</th>
+                        <th className="px-3 py-2">Revised Date</th>
+                        <th className="px-3 py-2">Status</th>
+                        <th className="px-3 py-2">Alasan</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {trainingData.history.map((item, idx) => (
+                        <tr key={idx}>
+                          <td className="px-3 py-2 font-medium text-slate-800">{item.originalDate}</td>
+                          <td className="px-3 py-2 text-slate-700">{item.revisedDate}</td>
+                          <td className="px-3 py-2">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.status === "Scheduled" ? "bg-blue-50 text-blue-700" : "bg-amber-50 text-amber-700"}`}>
+                              {item.status}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-slate-500">{item.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
             <MultipleDocumentStoreWidget
               stageNumber={8}
               stageName="Training"
@@ -663,7 +763,72 @@ export default function HiredCandidateStageAccordions({
         </button>
 
         {openStages.stage_9 && (
-          <div className="p-5 border-t border-slate-100 bg-white">
+          <div className="p-5 border-t border-slate-100 bg-white space-y-5">
+            {/* Tanggal Pelaksanaan Induksi */}
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="flex-1">
+                  <p className="font-bold text-slate-600 uppercase tracking-wider text-[10px] flex items-center gap-1.5 mb-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-primary" /> Tanggal Pelaksanaan Induksi
+                  </p>
+                  {onInductionDateSave ? (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="date"
+                        value={editInductionDate}
+                        onChange={(e) => setEditInductionDate(e.target.value)}
+                        className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => onInductionDateSave(editInductionDate)}
+                        disabled={!editInductionDate || editInductionDate === (inductionData?.date || "")}
+                        className="px-3.5 py-2 bg-primary hover:bg-primary-container text-white text-xs font-bold rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        Simpan Tanggal
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="font-semibold text-slate-900 text-xs">{inductionData?.date || "-"}</p>
+                  )}
+                </div>
+                {inductionData?.date && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                    <CheckCircle className="w-3.5 h-3.5" /> Terjadwal: {inductionData.date}
+                  </span>
+                )}
+              </div>
+
+              {inductionData?.history && inductionData.history.length > 0 && (
+                <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-100/80 text-[10px] uppercase font-bold text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2">Original Date</th>
+                        <th className="px-3 py-2">Revised Date</th>
+                        <th className="px-3 py-2">Status</th>
+                        <th className="px-3 py-2">Alasan</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {inductionData.history.map((item, idx) => (
+                        <tr key={idx}>
+                          <td className="px-3 py-2 font-medium text-slate-800">{item.originalDate}</td>
+                          <td className="px-3 py-2 text-slate-700">{item.revisedDate}</td>
+                          <td className="px-3 py-2">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.status === "Scheduled" ? "bg-blue-50 text-blue-700" : "bg-amber-50 text-amber-700"}`}>
+                              {item.status}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-slate-500">{item.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
             <MultipleDocumentStoreWidget
               stageNumber={9}
               stageName="Induction"
