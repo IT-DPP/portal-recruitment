@@ -203,6 +203,36 @@ export default function AdvancedDocumentVerificationPage({
     base64?: string;
     type?: string;
   } | null>(null);
+  const previewPanelRef = React.useRef<HTMLDivElement>(null);
+
+  const handleOpenDocumentPreview = (fileObj: {
+    name: string;
+    url?: string;
+    base64?: string;
+    fileUrl?: string;
+    type?: string;
+  }) => {
+    setCustomPreviewFile({
+      name: fileObj.name,
+      url: fileObj.url || fileObj.fileUrl,
+      base64: fileObj.base64,
+      type: fileObj.type,
+    });
+    requestAnimationFrame(() => {
+      if (window.innerWidth >= 1024) {
+        const scrollContainer = previewPanelRef.current?.closest("main");
+        if (scrollContainer) {
+          scrollContainer.scrollTo({ top: 0, behavior: "smooth" });
+        }
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        previewPanelRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }
+    });
+  };
 
   const [activeDocTab, setActiveDocTab] = useState("KTP");
   const [activeTimelineTab, setActiveTimelineTab] = useState<
@@ -2349,9 +2379,7 @@ export default function AdvancedDocumentVerificationPage({
                   false,
                 );
               }}
-              onPreviewFile={(fileObj) => {
-                setCustomPreviewFile(fileObj);
-              }}
+              onPreviewFile={handleOpenDocumentPreview}
             />
           ) : isAdministration ? (
             <div className="bg-white rounded-2xl shadow-sm border border-table-border p-6 flex-1">
@@ -3689,7 +3717,7 @@ export default function AdvancedDocumentVerificationPage({
                     stageName="Training"
                     documents={trainingDocs}
                     onDocumentsChange={handleTrainingDocsUpdate}
-                    onPreviewFile={(fileObj) => setCustomPreviewFile(fileObj)}
+                    onPreviewFile={handleOpenDocumentPreview}
                   />
                 </div>
               </div>
@@ -3777,7 +3805,7 @@ export default function AdvancedDocumentVerificationPage({
                     stageName="Induction"
                     documents={inductionDocs}
                     onDocumentsChange={handleInductionDocsUpdate}
-                    onPreviewFile={(fileObj) => setCustomPreviewFile(fileObj)}
+                    onPreviewFile={handleOpenDocumentPreview}
                   />
                 </div>
               </div>
@@ -4345,7 +4373,10 @@ export default function AdvancedDocumentVerificationPage({
         </div>
 
         {/* Right Column: Document Preview */}
-        <div className="bg-white rounded-2xl shadow-sm border border-table-border p-6 flex flex-col h-full min-h-[600px]">
+        <div
+          ref={previewPanelRef}
+          className="bg-white rounded-2xl shadow-sm border border-table-border p-6 flex flex-col h-full min-h-[600px] scroll-mt-6"
+        >
           <h3 className="text-lg font-bold text-black flex items-center gap-2 mb-4 shrink-0">
             <FileText className="w-5 h-5 text-blue-600" /> Document Preview
           </h3>
