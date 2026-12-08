@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { hashField, encryptField, decryptField } from "../crypto";
-import { getJobRequiredQuota, isJobQuotaFulfilled } from "../job-fulfillment";
+import {
+  getJobRequiredQuota,
+  isJobQuotaFulfilled,
+  isBlockingActiveApplication,
+} from "../job-fulfillment";
 
 test("Bulk Candidate Import — NIK Validation & Formatting", () => {
   const sanitizeNik = (raw: string) => raw.replace(/\D/g, "");
@@ -148,5 +152,94 @@ test("Job Fulfillment Guard — Auto-Close Evaluation when Quota is Met", () => 
   assert.equal(isJobQuotaFulfilled(3, 3), true);
   assert.equal(isJobQuotaFulfilled(4, 3), true);
   assert.equal(isJobQuotaFulfilled(1, 1), true);
+});
+
+test("Candidate 1-Job-Per-NIK Rule — Closed/Fulfilled/Rejected Apps Do Not Block Other Open Jobs", () => {
+  // Active application on an open ACTIVE job -> BLOCKS applying to another job
+  assert.equal(
+    isBlockingActiveApplication({
+      status: "ACTIVE",
+      deletedAt: null,
+      job: { status: "ACTIVE", deletedAt: null, jumlahPermintaan: 2, headcountFulfilled: 0 },
+    }),
+    true
+  );
+
+  // Active application on an OVERDUE (still open) job -> BLOCKS
+  assert.equal(
+    isBlockingActiveApplication({
+      status: "ACTIVE",
+      deletedAt: null,
+      job: { status: "OVERDUE", deletedAt: null, jumlahPermintaan: 2, headcountFulfilled: 1 },
+    }),
+    true
+  );
+
+  // Active application on a CLOSED job (manual close or quota fulfilled by other candidates) -> DOES NOT BLOCK
+  assert.equal(
+    isBlockingActiveApplication({
+      status: "ACTIVE",
+      deletedAt: null,
+      job: { status: "CLOSED", deletedAt: null, jumlahPermintaan: 1, headcountFulfilled: 1 },
+    }),
+    false
+  );
+
+  // Active application on an ACTIVE job whose quota is already fulfilled -> DOES NOT BLOCK
+  assert.equal(
+    isBlockingActiveApplication({
+      status: "ACTIVE",
+      deletedAt: null,
+      job: { status: "ACTIVE", deletedAt: null, jumlahPermintaan: 1, headcountFulfilled: 1 },
+    }),
+    false
+  );
+
+  // REJECTED or WITHDRAWN applications -> DO NOT BLOCK
+  assert.equal(
+    isBlockingActiveApplication({
+      status: "REJECTED",
+      deletedAt: null,
+      job: { status: "ACTIVE", deletedAt: null, jumlahPermintaan: 2, headcountFulfilled: 0 },
+    }),
+    false
+  );
+  assert.equal(
+    isBlockingActiveApplication({
+      status: "WITHDRAWN",
+      deletedAt: null,
+      job: { status: "ACTIVE", deletedAt: null, jumlahPermintaan: 2, headcountFulfilled: 0 },
+    }),
+    false
+  );
+
+  // Soft-deleted application or soft-deleted job -> DOES NOT BLOCK
+  assert.equal(
+    isBlockingActiveApplication({
+      status: "ACTIVE",
+      deletedAt: new Date(),
+      job: { status: "ACTIVE", deletedAt: null },
+    }),
+    false
+  );
+  assert.equal(
+    isBlockingActiveApplication({
+      status: "ACTIVE",
+      deletedAt: null,
+      job: { status: "ACTIVE", deletedAt: new Date() },
+    }),
+    false
+  );
+
+  // HIRED candidate -> BLOCKS applying to another job
+  assert.equal(
+    isBlockingActiveApplication({
+      status: "HIRED",
+      deletedAt: null,
+      currentStageId: "stage_10",
+      job: { status: "CLOSED", deletedAt: null, jumlahPermintaan: 1, headcountFulfilled: 1 },
+    }),
+    true
+  );
 });
 

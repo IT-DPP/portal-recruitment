@@ -16,6 +16,7 @@ import {
   Lock,
 } from "lucide-react";
 import { applyToJob } from "@/app/actions/job";
+import { isBlockingActiveApplication } from "@/lib/job-fulfillment";
 
 export default function CandidateJobsClient({
   initialJobs,
@@ -60,9 +61,12 @@ export default function CandidateJobsClient({
     })
   );
 
-  // Company Rule: 1 candidate cannot apply to more than 1 job opening (restricted by NIK)
-  const activeApplication = candidateProfile?.applications?.find(
-    (app: any) => app.status === "ACTIVE" || (app.status === "HIRED" && app.currentStageId && app.currentStageId !== "Hired")
+  const isBlacklisted = Boolean(candidateProfile?.isBlacklisted);
+
+  // Company Rule: 1 candidate cannot apply to more than 1 active open job (restricted by NIK).
+  // Applications that are REJECTED, WITHDRAWN, or whose job is CLOSED / quota fulfilled do NOT block applying to other open jobs.
+  const activeApplication = candidateProfile?.applications?.find((app: any) =>
+    isBlockingActiveApplication(app)
   );
   const hasActiveApplication = Boolean(activeApplication);
 
@@ -110,6 +114,13 @@ export default function CandidateJobsClient({
       return;
     }
 
+    if (isBlacklisted) {
+      setErrorModalMessage(
+        "Akun Anda saat ini masuk dalam daftar blacklist sehingga tidak dapat melamar lowongan pekerjaan.",
+      );
+      return;
+    }
+
     if (appliedJobIds.includes(selectedJob.id)) {
       setErrorModalMessage("Anda sudah pernah melamar ke lowongan ini.");
       return;
@@ -123,7 +134,9 @@ export default function CandidateJobsClient({
         "Lowongan Lain";
       const activeJobRef = activeApplication.job?.noRegistrasi || "-";
       setErrorModalMessage(
-        `Sesuai aturan rekrutmen perusahaan, 1 kandidat (NIK: ${candidateProfile.nik}) hanya diperbolehkan melamar ke 1 lowongan pekerjaan. Anda saat ini masih memiliki proses lamaran aktif untuk posisi "${activeJobTitle}" (Ref: ${activeJobRef}).`,
+        activeApplication.status === "HIRED"
+          ? `Anda saat ini berstatus diterima (Hired) untuk posisi "${activeJobTitle}" (Ref: ${activeJobRef}), sehingga tidak dapat melamar ke lowongan lain.`
+          : `Sesuai aturan rekrutmen perusahaan, 1 kandidat (NIK: ${candidateProfile.nik}) hanya diperbolehkan memiliki 1 proses lamaran aktif. Anda saat ini masih memiliki proses lamaran aktif untuk posisi "${activeJobTitle}" (Ref: ${activeJobRef}).`,
       );
       return;
     }
@@ -143,7 +156,7 @@ export default function CandidateJobsClient({
         "Berhasil melamar lowongan ini! Anda dapat mengecek status di halaman My Applications.",
       );
       setSelectedJob(null);
-      // Wait for router refresh to pick up new appliedJobIds
+      router.refresh();
     } else {
       setErrorModalMessage(
         res.error || "Gagal mengirim lamaran. Silakan coba lagi.",
@@ -208,11 +221,24 @@ export default function CandidateJobsClient({
               Aturan Rekrutmen Perusahaan: Pembatasan 1 Lowongan per NIK
             </h4>
             <p className="text-xs text-amber-800 mt-1 leading-relaxed">
-              Berdasarkan regulasi rekrutmen perusahaan, setiap kandidat (NIK: <strong>{candidateProfile?.nik || "-"}</strong>) hanya diperbolehkan memiliki 1 proses lamaran aktif. Saat ini Anda sedang mengikuti proses seleksi untuk posisi{" "}
-              <strong className="text-amber-950 font-bold">
-                {activeApplication?.job?.positionName || activeApplication?.job?.position?.name || "Lowongan Pekerjaan"}
-              </strong>{" "}
-              (Ref: {activeApplication?.job?.noRegistrasi || "-"}). Anda tidak dapat melamar ke lowongan lain selama proses ini masih berjalan.
+              Berdasarkan regulasi rekrutmen perusahaan, setiap kandidat (NIK: <strong>{candidateProfile?.nik || "-"}</strong>) hanya diperbolehkan memiliki 1 proses lamaran aktif.{" "}
+              {activeApplication?.status === "HIRED" ? (
+                <>
+                  Saat ini Anda telah berstatus diterima (Hired) untuk posisi{" "}
+                  <strong className="text-amber-950 font-bold">
+                    {activeApplication?.job?.positionName || activeApplication?.job?.position?.name || "Lowongan Pekerjaan"}
+                  </strong>{" "}
+                  (Ref: {activeApplication?.job?.noRegistrasi || "-"}). Anda tidak dapat melamar ke lowongan lain.
+                </>
+              ) : (
+                <>
+                  Saat ini Anda sedang mengikuti proses seleksi untuk posisi{" "}
+                  <strong className="text-amber-950 font-bold">
+                    {activeApplication?.job?.positionName || activeApplication?.job?.position?.name || "Lowongan Pekerjaan"}
+                  </strong>{" "}
+                  (Ref: {activeApplication?.job?.noRegistrasi || "-"}). Anda tidak dapat melamar ke lowongan lain selama proses ini masih berjalan.
+                </>
+              )}
             </p>
           </div>
         </div>
