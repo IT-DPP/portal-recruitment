@@ -108,47 +108,31 @@ function LoginFormContent() {
         </div>
 
         <div className="relative z-10 space-y-6">
-          <Link href="/" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-300 hover:text-white transition-colors">
-            <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Beranda
-          </Link>
+          <div className="flex items-center justify-between gap-4">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 text-xs font-semibold text-slate-300 hover:text-white transition-colors shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Beranda
+            </Link>
 
+            <Image
+              src="/images/branding/dpp-logo-white-text.png"
+              alt="Logo PT Dian Pandu Pratama"
+              width={190}
+              height={82}
+              className="h-9 w-auto object-contain shrink-0"
+              unoptimized
+              priority
+            />
+          </div>
           <div>
-            <div className="mb-4">
-              <Image
-                src="/images/branding/dpp-logo-white-text.png"
-                alt="Logo PT Dian Pandu Pratama"
-                width={190}
-                height={82}
-                className="h-11 w-auto object-contain"
-                unoptimized
-                priority
-              />
-            </div>
             <h2 className="text-xl font-extrabold tracking-tight text-white">
               PT DIAN PANDU PRATAMA
             </h2>
             <p className="text-xs text-slate-300 font-medium mt-1">
-              Job &amp; Labour Supply • Heavy Equipment Product Support
+              Job Supply • Heavy Equipment Product Support
             </p>
-          </div>
-
-          <div className="space-y-2.5 pt-2">
-            <div className="p-3 bg-white/10 rounded-xl border border-white/10 text-xs space-y-1">
-              <p className="font-bold text-white flex items-center gap-1.5">
-                <HardHat className="w-3.5 h-3.5 text-amber-400" /> Job & Labour Supply
-              </p>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                Penyedia tenaga kerja terampil tersertifikasi BNSP & K3 untuk sektor tambang dan alat berat.
-              </p>
-            </div>
-            <div className="p-3 bg-white/10 rounded-xl border border-white/10 text-xs space-y-1">
-              <p className="font-bold text-white flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-blue-400" /> Mitra Industri Terkemuka
-              </p>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                PATRIA, United Tractors, PAMA, KPC, Berau Coal, TRUST, Triatra.
-              </p>
-            </div>
           </div>
         </div>
 
