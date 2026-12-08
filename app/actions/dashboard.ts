@@ -7,9 +7,11 @@ export interface DashboardJob {
   id: string;
   noRegistrasi: string;
   noFormB1?: string | null;
+  statusPermintaan?: string;
   posisi: string;
   siteId: string;
   jumlahPermintaan: number;
+  headcountFulfilled?: number;
   globalStatus: string;
   priority: boolean;
   customerId: string;
@@ -31,6 +33,7 @@ export interface DashboardApplication {
   candidateId: string;
   applicationDate: string;
   currentStage: string;
+  status?: string;
   history: {
     stageId: string;
     stageName: string;
@@ -86,14 +89,17 @@ export async function getExecutiveDashboardData() {
 
     const [rawJobs, rawApps, rawSites, rawCustomers] = await Promise.all([
       prisma.jobOpening.findMany({
+        where: { deletedAt: null },
         select: {
           id: true,
           noRegistrasi: true,
           noFormB1: true,
+          statusPermintaan: true,
           positionName: true,
           position: { select: { name: true } },
           siteId: true,
           jumlahPermintaan: true,
+          headcountFulfilled: true,
           status: true,
           isPriority: true,
           customerId: true,
@@ -113,6 +119,7 @@ export async function getExecutiveDashboardData() {
         orderBy: { createdAt: "desc" },
       }),
       prisma.application.findMany({
+        where: { deletedAt: null },
         select: {
           id: true,
           jobId: true,
@@ -166,9 +173,11 @@ export async function getExecutiveDashboardData() {
       id: j.id,
       noRegistrasi: j.noRegistrasi,
       noFormB1: j.noFormB1 || null,
+      statusPermintaan: j.statusPermintaan || "",
       posisi: j.positionName || j.position?.name || "-",
       siteId: j.siteId,
       jumlahPermintaan: j.jumlahPermintaan,
+      headcountFulfilled: j.headcountFulfilled,
       globalStatus:
         j.status === "ACTIVE"
           ? "Active"
@@ -223,6 +232,7 @@ export async function getExecutiveDashboardData() {
         candidateId: a.candidateProfileId,
         applicationDate: a.applicationDate.toISOString(),
         currentStage,
+        status: a.status,
         history: a.history.map((h) => ({
           stageId:
             h.stageId ||
