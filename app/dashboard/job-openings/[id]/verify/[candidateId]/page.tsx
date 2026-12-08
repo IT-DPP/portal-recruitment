@@ -1290,22 +1290,6 @@ export default function AdvancedDocumentVerificationPage({
     }
   };
 
-  const handleApproveAll = async () => {
-    await handleSaveDraftSilent();
-    const { updateApplicationStage } = await import("@/app/actions/job");
-    const res = await updateApplicationStage(
-      application.id,
-      "Hired",
-      "All verification approved by recruiter.",
-    );
-    if (res.success) {
-      window.alert("All verification approved. Returning to Pipeline.");
-      router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`);
-    } else {
-      window.alert(res.error || "Gagal menyetujui semua tahap.");
-    }
-  };
-
   const handleAcceptDecline = async () => {
     if (
       !window.confirm(
@@ -4391,20 +4375,6 @@ export default function AdvancedDocumentVerificationPage({
                         : isLastStage || isPkwt
                           ? "Selesaikan Onboarding PKWT (Hired Selesai)"
                           : "Approve to Next Stage"}
-                  </span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              )}
-              {!isArchived && (
-                <button
-                  onClick={() => {
-                    setShowActionModal(false);
-                    handleApproveAll();
-                  }}
-                  className="w-full px-5 py-3 bg-primary hover:bg-primary-container text-white font-semibold rounded-lg text-sm transition-colors flex items-center justify-between shadow-sm"
-                >
-                  <span className="flex items-center gap-2">
-                    <CheckCircle className="w-5 h-5" /> Approve All Stages
                   </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>

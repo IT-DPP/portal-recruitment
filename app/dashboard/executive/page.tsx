@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
-import { RefreshCw, Download, Filter, X, LayoutDashboard, Sparkles, ChevronRight } from "lucide-react";
+import { RefreshCw, Filter, X, LayoutDashboard, Sparkles, ChevronRight } from "lucide-react";
 import SummaryWidgets from "@/components/dashboard/reports/SummaryWidgets";
 import PriorityJobsWidget, {
   PriorityJob,
@@ -327,11 +327,6 @@ export default function ExecutiveDashboard() {
     return filteredJobs.find((j) => j.id === selectedJobId)?.posisi;
   }, [selectedJobId, filteredJobs]);
 
-  // ── Print / Export ──
-  const handleExportPrint = () => {
-    window.print();
-  };
-
   const activePositions = Array.from(
     new Set(jobs.filter((j) => j.globalStatus === "Active" && j.posisi).map((j) => j.posisi))
   ).sort();
@@ -445,13 +440,6 @@ export default function ExecutiveDashboard() {
           >
             <RefreshCw className="w-4 h-4" />
             Refresh
-          </button>
-          <button
-            onClick={handleExportPrint}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-primary rounded-xl hover:bg-primary-container transition-colors shadow-sm"
-          >
-            <Download className="w-4 h-4" />
-            Export
           </button>
         </div>
       </div>
