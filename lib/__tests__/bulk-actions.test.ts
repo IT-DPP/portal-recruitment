@@ -5,6 +5,7 @@ import {
   getJobRequiredQuota,
   isJobQuotaFulfilled,
   isBlockingActiveApplication,
+  isApplicationLockedByClosedJob,
 } from "../job-fulfillment";
 
 test("Bulk Candidate Import — NIK Validation & Formatting", () => {
@@ -241,5 +242,20 @@ test("Candidate 1-Job-Per-NIK Rule — Closed/Fulfilled/Rejected Apps Do Not Blo
     }),
     true
   );
+});
+
+test("Closed Job Recruiter Guard — Locks Non-Hired Candidates but Allows Hired Onboarding", () => {
+  // Active candidate on ACTIVE job -> editable
+  assert.equal(isApplicationLockedByClosedJob("ACTIVE", "ACTIVE"), false);
+
+  // Active (non-hired) candidate on CLOSED job -> LOCKED (archived)
+  assert.equal(isApplicationLockedByClosedJob("ACTIVE", "CLOSED"), true);
+
+  // Rejected candidate on any job -> LOCKED (archived)
+  assert.equal(isApplicationLockedByClosedJob("REJECTED", "ACTIVE"), true);
+  assert.equal(isApplicationLockedByClosedJob("REJECTED", "CLOSED"), true);
+
+  // HIRED candidate on CLOSED job (e.g. PKWT onboarding after quota fulfilled) -> STILL EDITABLE
+  assert.equal(isApplicationLockedByClosedJob("HIRED", "CLOSED"), false);
 });
 

@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { v4 as uuidv4 } from "uuid";
 import { encryptField } from "@/lib/crypto";
 import { isJobQuotaFulfilled } from "@/lib/job-fulfillment";
+import { archiveActiveApplicationsForClosedJob } from "@/app/actions/job";
 import { OfferingLetterStatus, McuFitnessStatus } from "@prisma/client";
 
 interface FileAttachment {
@@ -620,6 +621,10 @@ export async function resolveOfferDeclined(
           where: { id: targetJob.id },
           data: { status: "CLOSED", headcountFulfilled: targetHiredCount },
         });
+        await archiveActiveApplicationsForClosedJob(
+          targetJob.id,
+          "Lowongan telah ditutup karena kebutuhan kandidat (kuota) telah terpenuhi."
+        );
         return { success: false, error: "Kebutuhan kandidat pada lowongan tujuan sudah terpenuhi dan telah ditutup (CLOSED)." };
       }
 
@@ -726,6 +731,10 @@ export async function getActiveJobOpeningsForMove(excludeJobId?: string) {
           where: { id: j.id },
           data: { status: "CLOSED", headcountFulfilled: hiredCount },
         });
+        await archiveActiveApplicationsForClosedJob(
+          j.id,
+          "Lowongan telah ditutup karena kebutuhan kandidat (kuota) telah terpenuhi."
+        );
         continue;
       }
       openJobs.push(j);

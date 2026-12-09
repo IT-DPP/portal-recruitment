@@ -709,11 +709,19 @@ export default function AdvancedDocumentVerificationPage({
     (application.status === "HIRED" && !application.currentStageId
       ? "Hired (Active Employee)"
       : application.currentStageId || "");
-  const isArchived = application.status === "REJECTED";
+  const isJobClosed =
+    (job?.status || job?.globalStatus || "").toUpperCase() === "CLOSED";
+  const isArchived =
+    application.status === "REJECTED" ||
+    (isJobClosed && application.status !== "HIRED");
   const rejectionHistory = application.history?.find(
     (h: any) => h.stageId === "Rejected" || h.stageName === "Rejected"
   );
-  let rejectionReason = rejectionHistory?.note || "Kandidat telah ditolak pada proses rekrutmen.";
+  let rejectionReason =
+    rejectionHistory?.note ||
+    (isJobClosed
+      ? "Lowongan telah ditutup sehingga lamaran kandidat non-hired otomatis diarsipkan."
+      : "Kandidat telah ditolak pada proses rekrutmen.");
   if (rejectionReason.startsWith("Reason: ")) {
     rejectionReason = rejectionReason.substring(8);
   }
@@ -867,6 +875,14 @@ export default function AdvancedDocumentVerificationPage({
   };
 
   const safeSaveApplications = async (appData: any, silent = false) => {
+    if (isArchived) {
+      if (!silent) {
+        window.alert(
+          "Lamaran ini berstatus Terarsip / lowongan telah ditutup. Dokumen dan data tahapan tidak dapat ditambahkan atau diubah.",
+        );
+      }
+      return false;
+    }
     try {
       // 1. Process all pending uploads in appData before saving to database
       const uploadedAppData = await uploadAllPendingFiles(appData);
@@ -2233,6 +2249,10 @@ export default function AdvancedDocumentVerificationPage({
         {/* Left Column */}
         <div className="space-y-6 flex flex-col">
           {/* Section 1: Full Accordion for Hired Candidates OR Dynamic based on Stage */}
+          <fieldset
+            disabled={isArchived}
+            className={isArchived ? "opacity-75 pointer-events-none select-none min-w-0" : "min-w-0"}
+          >
           {isCandidateHired ? (
             <HiredCandidateStageAccordions
               application={application}
@@ -3718,6 +3738,7 @@ export default function AdvancedDocumentVerificationPage({
                     documents={trainingDocs}
                     onDocumentsChange={handleTrainingDocsUpdate}
                     onPreviewFile={handleOpenDocumentPreview}
+                    readOnly={isArchived}
                   />
                 </div>
               </div>
@@ -3806,6 +3827,7 @@ export default function AdvancedDocumentVerificationPage({
                     documents={inductionDocs}
                     onDocumentsChange={handleInductionDocsUpdate}
                     onPreviewFile={handleOpenDocumentPreview}
+                    readOnly={isArchived}
                   />
                 </div>
               </div>
@@ -4055,6 +4077,7 @@ export default function AdvancedDocumentVerificationPage({
               </p>
             </div>
           )}
+          </fieldset>
 
           {/* Section 2: Candidate Personal Data */}
           <div className="bg-white rounded-2xl shadow-sm border border-table-border p-6 flex-1">

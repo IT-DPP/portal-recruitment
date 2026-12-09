@@ -83,3 +83,19 @@ export function isBlockingActiveApplication(
 
   return false;
 }
+
+/**
+ * Menentukan apakah lamaran terkunci (read-only / tidak dapat ditambah dokumen atau dimajukan)
+ * karena sudah ditolak (REJECTED) atau lowongannya sudah CLOSED sementara kandidat bukan HIRED.
+ * Kandidat berstatus HIRED tetap dapat melanjutkan proses onboarding PKWT walau lowongan sudah CLOSED.
+ */
+export function isApplicationLockedByClosedJob(
+  appStatus?: string | null,
+  jobStatus?: string | null
+): boolean {
+  const normalizedApp = (appStatus || "").toUpperCase();
+  const normalizedJob = (jobStatus || "").toUpperCase();
+  if (normalizedApp === "REJECTED") return true;
+  if (normalizedJob === "CLOSED" && normalizedApp !== "HIRED") return true;
+  return false;
+}

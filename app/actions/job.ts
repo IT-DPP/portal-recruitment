@@ -9,7 +9,59 @@ import { requireStaffSession } from "@/lib/auth-guard";
 import { recordAuditLog } from "@/lib/audit-log";
 import { encryptField, decryptField, hashField, normalizeCandidateProfile } from "@/lib/crypto";
 import { validateStageGateTransition } from "@/lib/stage-gate-validation";
-import { isJobQuotaFulfilled, getJobRequiredQuota } from "@/lib/job-fulfillment";
+import { isJobQuotaFulfilled, getJobRequiredQuota, isApplicationLockedByClosedJob } from "@/lib/job-fulfillment";
+
+const CLOSED_JOB_QUOTA_FULFILLED_REASON =
+  "Lowongan telah ditutup karena kebutuhan kandidat (kuota) telah terpenuhi.";
+const CLOSED_JOB_MANUAL_REASON =
+  "Lowongan telah ditutup oleh perusahaan.";
+
+/**
+ * Mengarsipkan (status -> REJECTED) seluruh lamaran non-hired yang masih ACTIVE
+ * ketika lowongan ditutup (baik karena kuota terpenuhi maupun ditutup manual),
+ * disertai catatan riwayat penolakan yang sesuai agar otomatis masuk ke Archived Candidates.
+ */
+export async function archiveActiveApplicationsForClosedJob(
+  jobId: string,
+  reason: string
+) {
+  const activeApps = await prisma.application.findMany({
+    where: {
+      jobId,
+      status: "ACTIVE",
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+
+  if (activeApps.length === 0) return 0;
+
+  await prisma.$transaction(
+    activeApps.map((app) =>
+      prisma.application.update({
+        where: { id: app.id },
+        data: {
+          status: "REJECTED",
+          history: {
+            create: {
+              stageName: "Rejected",
+              note: `Reason: ${reason}`,
+            },
+          },
+        },
+      })
+    )
+  );
+
+  revalidatePath("/dashboard/archived-candidates");
+  revalidatePath("/dashboard/pipeline");
+  revalidatePath(`/dashboard/job-openings/${jobId}`);
+  revalidatePath("/candidate/jobs");
+  revalidatePath("/candidate/history");
+  revalidatePath("/candidate/past-applications");
+
+  return activeApps.length;
+}
 
 /**
  * Sinkronisasi headcountFulfilled & headcountOnSite pada sebuah JobOpening,
@@ -59,6 +111,10 @@ async function syncJobHeadcountAndStatus(
   });
 
   if (shouldAutoClose) {
+    await archiveActiveApplicationsForClosedJob(
+      jobId,
+      CLOSED_JOB_QUOTA_FULFILLED_REASON
+    );
     await recordAuditLog({
       actorId: actor?.id,
       actorEmail: actor?.email,
@@ -77,11 +133,17 @@ async function syncJobHeadcountAndStatus(
     revalidatePath("/dashboard/job-openings");
     revalidatePath(`/dashboard/job-openings/${jobId}`);
     revalidatePath("/dashboard/pipeline");
+    revalidatePath("/dashboard/archived-candidates");
     revalidatePath("/dashboard/talent-pool");
     revalidatePath("/jobs");
     revalidatePath("/candidate/jobs");
     revalidatePath("/candidate/history");
     revalidatePath("/candidate/past-applications");
+  } else if (job.status === "CLOSED") {
+    await archiveActiveApplicationsForClosedJob(
+      jobId,
+      isFulfilled ? CLOSED_JOB_QUOTA_FULFILLED_REASON : CLOSED_JOB_MANUAL_REASON
+    );
   }
 
   return { hiredCount, onSiteCount, autoClosed: shouldAutoClose, isFulfilled };
@@ -124,12 +186,48 @@ async function syncFulfilledOpenJobs() {
           headcountFulfilled: hiredCount,
         },
       });
+      await archiveActiveApplicationsForClosedJob(
+        job.id,
+        CLOSED_JOB_QUOTA_FULFILLED_REASON
+      );
     } else if (job.headcountFulfilled !== hiredCount) {
       await prisma.jobOpening.update({
         where: { id: job.id },
         data: { headcountFulfilled: hiredCount },
       });
     }
+  }
+
+  // Pastikan tidak ada lamaran ACTIVE tersisa pada lowongan yang sudah CLOSED
+  const closedJobsWithActiveApps = await prisma.jobOpening.findMany({
+    where: {
+      status: "CLOSED",
+      deletedAt: null,
+      applications: {
+        some: { status: "ACTIVE", deletedAt: null },
+      },
+    },
+    select: {
+      id: true,
+      jumlahPermintaan: true,
+      headcountTarget: true,
+      _count: {
+        select: {
+          applications: { where: { status: "HIRED", deletedAt: null } },
+        },
+      },
+    },
+  });
+  for (const closedJob of closedJobsWithActiveApps) {
+    const fulfilled = isJobQuotaFulfilled(
+      closedJob._count.applications,
+      closedJob.jumlahPermintaan,
+      closedJob.headcountTarget
+    );
+    await archiveActiveApplicationsForClosedJob(
+      closedJob.id,
+      fulfilled ? CLOSED_JOB_QUOTA_FULFILLED_REASON : CLOSED_JOB_MANUAL_REASON
+    );
   }
 
   return fulfilledJobIds;
@@ -699,6 +797,8 @@ export async function closeJobOpening(id: string) {
       data: { status: "CLOSED" },
     });
 
+    await archiveActiveApplicationsForClosedJob(id, CLOSED_JOB_MANUAL_REASON);
+
     await recordAuditLog({
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -881,6 +981,27 @@ export async function updateApplicationStage(appId: string, targetStageId: strin
       return {
         success: false,
         error: "Lamaran kandidat ini telah ditolak (Archived). Kandidat yang telah ditolak tidak dapat dipindahkan kembali ke pipeline rekrutmen aktif."
+      };
+    }
+
+    // Backend Guard: Non-hired candidate on a CLOSED job cannot be advanced; archive automatically
+    if (isApplicationLockedByClosedJob(app.status, app.job?.status)) {
+      const hiredCount = await prisma.application.count({
+        where: { jobId: app.jobId, status: "HIRED", deletedAt: null },
+      });
+      const fulfilled = isJobQuotaFulfilled(
+        hiredCount,
+        app.job?.jumlahPermintaan,
+        app.job?.headcountTarget
+      );
+      await archiveActiveApplicationsForClosedJob(
+        app.jobId,
+        fulfilled ? CLOSED_JOB_QUOTA_FULFILLED_REASON : CLOSED_JOB_MANUAL_REASON
+      );
+      return {
+        success: false,
+        error:
+          "Lowongan untuk kandidat ini telah ditutup. Kandidat non-hired otomatis masuk ke Archived Candidates dan tidak dapat dilanjutkan ke tahap berikutnya.",
       };
     }
 
@@ -1293,6 +1414,48 @@ export async function updateApplicationStageData(appId: string, stageData: any) 
   }
 
   try {
+    const existingApp = await prisma.application.findUnique({
+      where: { id: appId },
+      select: {
+        id: true,
+        jobId: true,
+        status: true,
+        job: {
+          select: {
+            status: true,
+            jumlahPermintaan: true,
+            headcountTarget: true,
+          },
+        },
+      },
+    });
+
+    if (!existingApp) {
+      return { success: false, error: "Lamaran kandidat tidak ditemukan." };
+    }
+
+    if (isApplicationLockedByClosedJob(existingApp.status, existingApp.job?.status)) {
+      if (existingApp.status === "ACTIVE" && existingApp.job?.status === "CLOSED") {
+        const hiredCount = await prisma.application.count({
+          where: { jobId: existingApp.jobId, status: "HIRED", deletedAt: null },
+        });
+        const fulfilled = isJobQuotaFulfilled(
+          hiredCount,
+          existingApp.job.jumlahPermintaan,
+          existingApp.job.headcountTarget
+        );
+        await archiveActiveApplicationsForClosedJob(
+          existingApp.jobId,
+          fulfilled ? CLOSED_JOB_QUOTA_FULFILLED_REASON : CLOSED_JOB_MANUAL_REASON
+        );
+      }
+      return {
+        success: false,
+        error:
+          "Lamaran ini berstatus Terarsip / lowongan telah ditutup. Dokumen dan data tahapan tidak dapat ditambahkan atau diubah.",
+      };
+    }
+
     const updatedApp = await prisma.application.update({
       where: { id: appId },
       data: {
@@ -1345,17 +1508,53 @@ export async function getApplicationForVerify(jobId: string, candidateProfileId:
 
     if (!app) return { success: false, error: "Application not found" };
 
-    // Dekripsi data PII kandidat (UU PDP) untuk tampilan recruiter
-    if (app.candidateProfile) {
-      if (app.candidateProfile.nik) {
-        app.candidateProfile.nik = decryptField(app.candidateProfile.nik);
-      }
-      if (app.candidateProfile.kk) {
-        app.candidateProfile.kk = decryptField(app.candidateProfile.kk);
+    // Jika lowongan sudah CLOSED namun kandidat masih ACTIVE (data lama sebelum auto-archive),
+    // arsipkan otomatis dengan alasan yang sesuai agar langsung tampil sebagai Archived.
+    let finalApp = app;
+    if (app.status === "ACTIVE" && app.job?.status === "CLOSED") {
+      const hiredCount = await prisma.application.count({
+        where: { jobId: app.jobId, status: "HIRED", deletedAt: null },
+      });
+      const fulfilled = isJobQuotaFulfilled(
+        hiredCount,
+        app.job.jumlahPermintaan,
+        app.job.headcountTarget
+      );
+      await archiveActiveApplicationsForClosedJob(
+        app.jobId,
+        fulfilled ? CLOSED_JOB_QUOTA_FULFILLED_REASON : CLOSED_JOB_MANUAL_REASON
+      );
+      const refreshed = await prisma.application.findUnique({
+        where: { id: app.id },
+        include: {
+          job: {
+            include: {
+              timeline: { include: { stage: true } },
+              position: true,
+            },
+          },
+          candidateProfile: {
+            include: { documents: true, user: true },
+          },
+          history: true,
+        },
+      });
+      if (refreshed) {
+        finalApp = refreshed;
       }
     }
 
-    return { success: true, data: app };
+    // Dekripsi data PII kandidat (UU PDP) untuk tampilan recruiter
+    if (finalApp.candidateProfile) {
+      if (finalApp.candidateProfile.nik) {
+        finalApp.candidateProfile.nik = decryptField(finalApp.candidateProfile.nik);
+      }
+      if (finalApp.candidateProfile.kk) {
+        finalApp.candidateProfile.kk = decryptField(finalApp.candidateProfile.kk);
+      }
+    }
+
+    return { success: true, data: finalApp };
   } catch (error) {
     console.error("getApplicationForVerify Error:", error);
     return { success: false, error: "Failed to fetch application" };
@@ -2856,9 +3055,13 @@ export async function bulkAdvanceApplicationStage(
     for (const app of apps) {
       affectedJobIds.add(app.jobId);
 
-      // Guard: Kandidat yang sudah ditolak (REJECTED/Archived) tidak boleh dipindahkan ke pipeline aktif
+      // Guard: Kandidat yang sudah ditolak (REJECTED/Archived) atau lowongannya sudah CLOSED (non-hired) tidak boleh dimajukan
       if (app.status === "REJECTED") {
         skippedErrors.push(`Kandidat ID ${app.id.slice(0, 8)}: Lamaran telah ditolak (Archived) dan tidak dapat dimajukan.`);
+        continue;
+      }
+      if (isApplicationLockedByClosedJob(app.status, app.job?.status)) {
+        skippedErrors.push(`Kandidat ID ${app.id.slice(0, 8)}: Lowongan telah ditutup sehingga kandidat non-hired tidak dapat dimajukan.`);
         continue;
       }
 
