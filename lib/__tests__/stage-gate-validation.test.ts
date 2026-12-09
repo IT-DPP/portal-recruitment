@@ -8,11 +8,48 @@ test("Stage Gate Validation — Stage 1 (Screening / Administrasi)", () => {
   assert.equal(res1.valid, false);
   assert.ok(res1.error?.includes("Tahap Administrasi / Screening belum disetujui"));
 
-  // Allowed when bnsp approved
-  const res2 = validateStageGateTransition("stage_1", "stage_2", 1, 2, {
-    bnspValidation: { isApproved: true },
-  });
+  // Allowed when screening approved and BNSP is not required
+  const res2 = validateStageGateTransition(
+    "stage_1",
+    "stage_2",
+    1,
+    2,
+    { bnspValidation: { isApproved: true } },
+    { requiresBnsp: false }
+  );
   assert.equal(res2.valid, true);
+
+  // Blocked when BNSP is required but BNSP details/file are missing
+  const res3 = validateStageGateTransition(
+    "stage_1",
+    "stage_2",
+    1,
+    2,
+    { bnspValidation: { isApproved: true } },
+    { requiresBnsp: true }
+  );
+  assert.equal(res3.valid, false);
+  assert.ok(res3.error?.includes("mewajibkan Sertifikat BNSP"));
+
+  // Allowed when BNSP is required and complete
+  const res4 = validateStageGateTransition(
+    "stage_1",
+    "stage_2",
+    1,
+    2,
+    {
+      bnspValidation: {
+        isApproved: true,
+        skema: "Welder Kelas 1",
+        issueDate: "2025-01-01",
+        expiryDate: "2028-01-01",
+        certNumber: "CERT-BNSP-001",
+        file: { name: "bnsp.pdf" },
+      },
+    },
+    { requiresBnsp: true }
+  );
+  assert.equal(res4.valid, true);
 });
 
 test("Stage Gate Validation — Stage 2 (Interview HR)", () => {

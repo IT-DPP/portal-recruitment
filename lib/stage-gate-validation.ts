@@ -17,6 +17,8 @@ export interface StageGateValidationResult {
 export interface StageGateTransitionOptions {
   /** Apakah lowongan mensyaratkan tahap Test Skill (stage_4). Default true. */
   requiresSkillTest?: boolean;
+  /** Apakah lowongan mewajibkan Sertifikat BNSP pada tahap CV Screening (stage_1). Default false. */
+  requiresBnsp?: boolean;
   /** ID stage berikutnya yang sah secara berurutan pada timeline lowongan ini (atau "Hired" jika stage terakhir). */
   allowedNextStageId?: string | null;
 }
@@ -96,6 +98,21 @@ export function validateStageGateTransition(
         valid: false,
         error: "Validasi Gagal: Tahap Administrasi / Screening belum disetujui (Approved) oleh recruiter.",
       };
+    }
+    if (options?.requiresBnsp === true) {
+      const hasBnspDetails =
+        Boolean(bnsp.skema && String(bnsp.skema).trim()) &&
+        Boolean(bnsp.issueDate) &&
+        Boolean(bnsp.expiryDate) &&
+        Boolean(bnsp.certNumber && String(bnsp.certNumber).trim()) &&
+        Boolean(bnsp.file);
+      if (!hasBnspDetails) {
+        return {
+          valid: false,
+          error:
+            "Validasi Gagal: Lowongan ini mewajibkan Sertifikat BNSP. Harap lengkapi Skema Sertifikasi, Masa Berlaku, Nomor Sertifikat, dan unggah Bukti Validasi BNSP sebelum melanjutkan.",
+        };
+      }
     }
   }
 

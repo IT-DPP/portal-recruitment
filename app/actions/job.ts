@@ -1046,6 +1046,7 @@ export async function updateApplicationStage(appId: string, targetStageId: strin
       app.stageData,
       {
         requiresSkillTest: app.job?.requiresSkillTest ?? true,
+        requiresBnsp: Boolean(app.job?.requiresBnsp),
         allowedNextStageId,
       }
     );
@@ -3101,6 +3102,7 @@ export async function bulkAdvanceApplicationStage(
         app.stageData,
         {
           requiresSkillTest: app.job?.requiresSkillTest ?? true,
+          requiresBnsp: Boolean(app.job?.requiresBnsp),
           allowedNextStageId,
         }
       );

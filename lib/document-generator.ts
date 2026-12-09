@@ -1606,6 +1606,64 @@ export const generatePdfFromElement = async (
       throw new Error("Gagal mengambil snapshot canvas dokumen.");
     }
 
+    // Deteksi batas bawah konten non-putih pada kanvas agar tidak menghasilkan halaman kosong di akhir PDF
+    const findEffectiveContentHeight = (srcCanvas: HTMLCanvasElement): number => {
+      const ctx = srcCanvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return srcCanvas.height;
+      const { width, height } = srcCanvas;
+      const imageData = ctx.getImageData(0, 0, width, height).data;
+      const WHITE_THRESHOLD = 248;
+      let lastNonWhiteRow = height - 1;
+      for (let y = height - 1; y >= 0; y--) {
+        let rowHasContent = false;
+        const rowOffset = y * width * 4;
+        for (let x = 0; x < width; x += 2) {
+          const i = rowOffset + x * 4;
+          const a = imageData[i + 3];
+          if (
+            a > 10 &&
+            (imageData[i] < WHITE_THRESHOLD ||
+              imageData[i + 1] < WHITE_THRESHOLD ||
+              imageData[i + 2] < WHITE_THRESHOLD)
+          ) {
+            rowHasContent = true;
+            break;
+          }
+        }
+        if (rowHasContent) {
+          lastNonWhiteRow = y;
+          break;
+        }
+      }
+      // Sisakan margin napas bawah kecil (~24px pada scale 2) tanpa melebihi tinggi asli kanvas
+      return Math.min(height, lastNonWhiteRow + 24);
+    };
+
+    const isSliceBlankWhite = (
+      ctx: CanvasRenderingContext2D,
+      width: number,
+      height: number
+    ): boolean => {
+      const data = ctx.getImageData(0, 0, width, height).data;
+      const WHITE_THRESHOLD = 248;
+      for (let y = 0; y < height; y += 2) {
+        const rowOffset = y * width * 4;
+        for (let x = 0; x < width; x += 2) {
+          const i = rowOffset + x * 4;
+          if (
+            data[i] < WHITE_THRESHOLD ||
+            data[i + 1] < WHITE_THRESHOLD ||
+            data[i + 2] < WHITE_THRESHOLD
+          ) {
+            return false;
+          }
+        }
+      }
+      return true;
+    };
+
+    const effectiveCanvasHeight = findEffectiveContentHeight(canvas);
+
     // Batas maksimal file PDF hasil generate: 2 MB (dengan margin aman 1.95 MB)
     const MAX_PDF_BYTES = Math.floor(1.95 * 1024 * 1024);
 
@@ -1621,18 +1679,28 @@ export const generatePdfFromElement = async (
       const pdfWidth = pdf.internal.pageSize.getWidth();
       const pdfHeight = pdf.internal.pageSize.getHeight();
       const pageHeightPx = Math.floor((canvas.width * pdfHeight) / pdfWidth);
-      const totalPages = Math.max(1, Math.ceil(canvas.height / pageHeightPx));
+      const totalPages = Math.max(
+        1,
+        Math.ceil(effectiveCanvasHeight / pageHeightPx)
+      );
 
       const pageCanvas = document.createElement("canvas");
-      const pageCtx = pageCanvas.getContext("2d");
+      const pageCtx = pageCanvas.getContext("2d", { willReadFrequently: true });
       if (!pageCtx) {
         throw new Error("Gagal menginisialisasi konteks kanvas halaman PDF.");
       }
 
+      let renderedPages = 0;
       for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
         const srcY = pageIdx * pageHeightPx;
-        const sliceHeightPx = Math.min(pageHeightPx, canvas.height - srcY);
-        if (sliceHeightPx <= 0) break;
+        const sliceHeightPx = Math.min(
+          pageHeightPx,
+          effectiveCanvasHeight - srcY
+        );
+        // Abaikan sisa potongan terlalu tipis (< 12px) pada halaman lanjutan agar tidak memicu halaman kosong
+        if (sliceHeightPx <= 0 || (renderedPages > 0 && sliceHeightPx < 12)) {
+          break;
+        }
 
         const targetW = Math.max(1, Math.round(canvas.width * scaleFactor));
         const targetH = Math.max(1, Math.round(sliceHeightPx * scaleFactor));
@@ -1656,10 +1724,15 @@ export const generatePdfFromElement = async (
           targetH
         );
 
+        // Jangan tambahkan halaman kosong di belakang dokumen
+        if (renderedPages > 0 && isSliceBlankWhite(pageCtx, targetW, targetH)) {
+          continue;
+        }
+
         const pageImgData = pageCanvas.toDataURL("image/jpeg", jpegQuality);
         const renderHeightMm = (sliceHeightPx * pdfWidth) / canvas.width;
 
-        if (pageIdx > 0) {
+        if (renderedPages > 0) {
           pdf.addPage();
         }
         pdf.addImage(
@@ -1672,6 +1745,7 @@ export const generatePdfFromElement = async (
           undefined,
           "FAST"
         );
+        renderedPages++;
       }
 
       return pdf;
@@ -2370,9 +2444,16 @@ export const buildBastStatementLetterPdfBlob = async (
   doc.text(`RINGKASAN TENAGA KERJA YANG DISERAH TERIMAKAN (${rows.length} ORANG):`, marginX, cursorY);
   cursorY += 5;
 
-  // Table header
-  const colX = [marginX, marginX + 8, marginX + 38, marginX + 88, marginX + 130, marginX + 155];
-  const colWidths = [8, 30, 50, 42, 25, 19];
+  // Table header (total width = 174mm = contentWidth)
+  const colWidths = [8, 25, 42, 37, 42, 20];
+  const colX = [
+    marginX,
+    marginX + 8,
+    marginX + 33,
+    marginX + 75,
+    marginX + 112,
+    marginX + 154,
+  ];
 
   doc.setFillColor(189, 215, 238); // Soft blue header
   doc.rect(marginX, cursorY, contentWidth, 6, "F");
@@ -2380,7 +2461,7 @@ export const buildBastStatementLetterPdfBlob = async (
   doc.rect(marginX, cursorY, contentWidth, 6, "S");
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
+  doc.setFontSize(7.5);
   doc.setTextColor(0, 0, 0);
   doc.text("NO", colX[0] + 4, cursorY + 4.2, { align: "center" });
   doc.text("NRP DPP", colX[1] + 2, cursorY + 4.2);
@@ -2390,31 +2471,54 @@ export const buildBastStatementLetterPdfBlob = async (
   doc.text("AWAL PKWT", colX[5] + 2, cursorY + 4.2);
   cursorY += 6;
 
-  // Render first 8 candidates on Page 1 or summary
+  // Render first 7 candidates on Page 1 with full wrapped text (no truncation on Area / Site)
   const previewRows = rows.slice(0, 7);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.2);
 
   previewRows.forEach((r, idx) => {
+    const namaLines = doc.splitTextToSize(
+      String(r.nama || "-").toUpperCase(),
+      colWidths[2] - 3
+    );
+    const posLines = doc.splitTextToSize(
+      String(r.posisi || "-").toUpperCase(),
+      colWidths[3] - 3
+    );
+    const siteLines = doc.splitTextToSize(
+      String(r.areaKerja || "-").toUpperCase(),
+      colWidths[4] - 3
+    );
+    const nrpLines = doc.splitTextToSize(
+      String(r.nrpDpp || "-"),
+      colWidths[1] - 3
+    );
+    const maxLines = Math.max(
+      1,
+      namaLines.length,
+      posLines.length,
+      siteLines.length,
+      nrpLines.length
+    );
+    const lineHeight = 3.2;
+    const rowHeight = Math.max(5.5, maxLines * lineHeight + 2.2);
+
     const isEven = idx % 2 === 0;
     if (isEven) {
       doc.setFillColor(248, 250, 252);
-      doc.rect(marginX, cursorY, contentWidth, 5, "F");
+      doc.rect(marginX, cursorY, contentWidth, rowHeight, "F");
     }
     doc.setDrawColor(220, 220, 220);
-    doc.rect(marginX, cursorY, contentWidth, 5, "S");
+    doc.rect(marginX, cursorY, contentWidth, rowHeight, "S");
 
-    const nama = (r.nama || "-").length > 25 ? (r.nama || "-").substring(0, 24) + ".." : r.nama || "-";
-    const pos = (r.posisi || "-").length > 22 ? (r.posisi || "-").substring(0, 21) + ".." : r.posisi || "-";
-    const site = (r.areaKerja || "-").length > 13 ? (r.areaKerja || "-").substring(0, 12) + ".." : r.areaKerja || "-";
-
-    doc.text(String(idx + 1), colX[0] + 4, cursorY + 3.6, { align: "center" });
-    doc.text(String(r.nrpDpp || "-"), colX[1] + 2, cursorY + 3.6);
-    doc.text(nama.toUpperCase(), colX[2] + 2, cursorY + 3.6);
-    doc.text(pos.toUpperCase(), colX[3] + 2, cursorY + 3.6);
-    doc.text(site.toUpperCase(), colX[4] + 2, cursorY + 3.6);
-    doc.text(formatExcelDate(r.awalKontrak), colX[5] + 2, cursorY + 3.6);
-    cursorY += 5;
+    const textY = cursorY + 3.6;
+    doc.text(String(idx + 1), colX[0] + 4, textY, { align: "center" });
+    doc.text(nrpLines, colX[1] + 2, textY);
+    doc.text(namaLines, colX[2] + 2, textY);
+    doc.text(posLines, colX[3] + 2, textY);
+    doc.text(siteLines, colX[4] + 2, textY);
+    doc.text(formatExcelDate(r.awalKontrak), colX[5] + 2, textY);
+    cursorY += rowHeight;
   });
 
   if (rows.length > 7) {
