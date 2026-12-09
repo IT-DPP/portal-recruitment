@@ -74,6 +74,9 @@ export default function Header({ onToggleMobile }: HeaderProps) {
     signOut({ callbackUrl: '/login' });
   };
 
+  // Segments that do not have a standalone route and must not be clickable in breadcrumbs
+  const NON_ROUTABLE_SEGMENTS = new Set(["verify"]);
+
   // Generate dynamic breadcrumb items from current pathname
   const segments = pathname.split('/').filter(Boolean);
   const breadcrumbs = segments.map((seg, idx) => {
@@ -81,6 +84,7 @@ export default function Header({ onToggleMobile }: HeaderProps) {
     return {
       label: getBreadcrumbLabel(seg),
       href,
+      isDisabled: NON_ROUTABLE_SEGMENTS.has(seg),
     };
   });
 
@@ -114,6 +118,13 @@ export default function Header({ onToggleMobile }: HeaderProps) {
                 <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
                 {isLast ? (
                   <span className="font-bold text-[#0A2540] truncate max-w-[160px] sm:max-w-none">
+                    {crumb.label}
+                  </span>
+                ) : crumb.isDisabled ? (
+                  <span
+                    aria-disabled="true"
+                    className="text-slate-400 cursor-default select-none truncate max-w-[110px] sm:max-w-none"
+                  >
                     {crumb.label}
                   </span>
                 ) : (
