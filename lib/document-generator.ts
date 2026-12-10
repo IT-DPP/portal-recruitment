@@ -1,6 +1,26 @@
-import { Document, Packer, Paragraph, TextRun, AlignmentType, ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle } from "docx";
+import {
+  Document,
+  Packer,
+  Paragraph,
+  TextRun,
+  Tab,
+  TabStopType,
+  AlignmentType,
+  ImageRun,
+  Footer,
+  HorizontalPositionRelativeFrom,
+  HorizontalPositionAlign,
+  VerticalPositionRelativeFrom,
+  TextWrappingType,
+  Table,
+  TableRow,
+  TableCell,
+  WidthType,
+  BorderStyle,
+} from "docx";
 import { saveAs } from "file-saver";
 import ExcelJS from "exceljs";
+import { formatClinicAddressLines } from "./mcu-clinics";
 
 export interface OfferingLetterData {
   nomorSurat: string;
@@ -28,6 +48,8 @@ export interface OfferingLetterDataV2 {
   tanggungJawab: string[];
   hak: string[];
   benefit: string[];
+  bpjsPerusahaan?: Array<{ label: string; value: string }>;
+  bpjsKaryawan?: Array<{ label: string; value: string }>;
 }
 
 export interface McuLetterData {
@@ -186,8 +208,145 @@ const fetchLogoBuffer = async (logoUrl?: string): Promise<ArrayBuffer | null> =>
   }
 };
 
+// Helper to produce a low-opacity watermark version of the logo PNG for signature placeholder
+const fetchFadedLogoBuffer = async (
+  logoUrl?: string,
+  alpha: number = 0.22
+): Promise<ArrayBuffer | null> => {
+  if (!logoUrl || typeof window === "undefined") return fetchLogoBuffer(logoUrl);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.crossOrigin = "anonymous";
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = logoUrl;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || 300;
+    canvas.height = img.naturalHeight || 129;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return fetchLogoBuffer(logoUrl);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), "image/png")
+    );
+    return blob ? await blob.arrayBuffer() : fetchLogoBuffer(logoUrl);
+  } catch {
+    return fetchLogoBuffer(logoUrl);
+  }
+};
+
+// Render crisp high-DPI PNG of the red vertical divider + matte-gray location pin icon for DOCX footers
+const renderFooterDividerPinBuffer = async (): Promise<ArrayBuffer | null> => {
+  if (typeof window === "undefined") return null;
+  try {
+    const scale = 4; // 4x supersampling for print-sharp edges in Word
+    const logicalW = 26;
+    const logicalH = 22;
+    const canvas = document.createElement("canvas");
+    canvas.width = logicalW * scale;
+    canvas.height = logicalH * scale;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    ctx.scale(scale, scale);
+
+    // 1. Red vertical divider bar (matches PDF: 1.5px x 22px #dc2626)
+    ctx.fillStyle = "#dc2626";
+    ctx.fillRect(0.5, 0, 1.6, 22);
+
+    // 2. Matte-gray teardrop map-pin icon with white inner circle (exact same SVG path as PDF: 15px x 20px)
+    ctx.save();
+    ctx.translate(10.5, 1);
+    const pinScale = 15 / 24;
+    ctx.scale(pinScale, pinScale);
+    const pinPath = new Path2D(
+      "M12 0C5.373 0 0 5.373 0 12C0 20.25 12 32 12 32C12 32 24 20.25 24 12C24 5.373 18.627 0 12 0Z"
+    );
+    ctx.fillStyle = "#A3A3A3";
+    ctx.fill(pinPath);
+
+    ctx.beginPath();
+    ctx.arc(12, 11.5, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+    ctx.restore();
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), "image/png")
+    );
+    return blob ? await blob.arrayBuffer() : null;
+  } catch {
+    return null;
+  }
+};
+
+// Build reusable official DPP right-aligned Word Footer (address text + red divider + location pin, ZERO table)
+const buildDppDocxFooter = async (font: string = "Times New Roman"): Promise<Footer> => {
+  const dividerPinBuffer = await renderFooterDividerPinBuffer();
+  const rightTextIndent = dividerPinBuffer ? 510 : 0; // Leaves room for 8px gap + 26px divider+pin icon flush right
+
+  return new Footer({
+    children: [
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        indent: { right: rightTextIndent },
+        children: [
+          ...(dividerPinBuffer
+            ? [
+                new ImageRun({
+                  data: dividerPinBuffer,
+                  transformation: { width: 26, height: 22 },
+                  type: "png",
+                  floating: {
+                    horizontalPosition: {
+                      relative: HorizontalPositionRelativeFrom.MARGIN,
+                      align: HorizontalPositionAlign.RIGHT,
+                    },
+                    verticalPosition: {
+                      relative: VerticalPositionRelativeFrom.PARAGRAPH,
+                      offset: 18000,
+                    },
+                    wrap: {
+                      type: TextWrappingType.NONE,
+                    },
+                  },
+                }),
+              ]
+            : []),
+          new TextRun({
+            text: "Jl. Jababeka XII Blok I Kawasan Industri",
+            font,
+            size: 16,
+            color: "737373",
+          }),
+        ],
+        spacing: { after: 20, line: 220 },
+      }),
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        indent: { right: rightTextIndent },
+        children: [
+          new TextRun({
+            text: "Jababeka Cikarang 17530 – Indonesia",
+            font,
+            size: 16,
+            color: "737373",
+          }),
+        ],
+        spacing: { line: 220 },
+      }),
+    ],
+  });
+};
+
 /**
  * Generate Offering Letter DOCX (Employee & Internship)
+ * Rendered strictly as plain text paragraphs + tab stops (ZERO tables / ZERO borders)
+ * matching the official PDF Offering Letter layout.
  */
 export const generateOfferingLetterDocx = async (
   data: OfferingLetterDataV2,
@@ -195,45 +354,44 @@ export const generateOfferingLetterDocx = async (
 ) => {
   try {
     const arrayBuffer = await fetchLogoBuffer(logoUrl);
+    const fadedLogoBuffer = await fetchFadedLogoBuffer(logoUrl, 0.22);
     const children: any[] = [];
 
-    const tableNoBorders = {
-      top: { style: BorderStyle.NONE, size: 0, color: "auto" },
-      bottom: { style: BorderStyle.NONE, size: 0, color: "auto" },
-      left: { style: BorderStyle.NONE, size: 0, color: "auto" },
-      right: { style: BorderStyle.NONE, size: 0, color: "auto" },
-    };
+    const FONT = "Times New Roman";
+    const BODY_SIZE = 22; // 11pt Times New Roman (matching PDF)
+    const LINE_SPACING = 312; // 1.3x line height in Word (matches CSS line-height: 1.45 cleanly on 1 A4 page)
+    // Explicit A4 geometry: width 11906 twips, left/right margin 920 twips => content width 10066 twips
+    const CONTENT_WIDTH = 10066;
+    const HALF_WIDTH = 5033;
 
-    // 1. Top Right Logo
-    if (arrayBuffer) {
-      children.push(
-        new Paragraph({
-          alignment: AlignmentType.RIGHT,
-          children: [
-            new ImageRun({
-              data: arrayBuffer,
-              transformation: { width: 68, height: 55 },
-              type: "png",
-            }),
-          ],
-          spacing: { after: 30 },
-        }),
-        new Paragraph({
-          alignment: AlignmentType.RIGHT,
-          children: [
-            new TextRun({
-              text: "dian pandu pratama",
-              bold: true,
-              size: 18,
-            }),
-          ],
-          spacing: { after: 140 },
-        })
-      );
-    }
+    const olHeaderTabStops = [
+      { type: TabStopType.LEFT, position: 1380 },
+      { type: TabStopType.LEFT, position: 1560 },
+    ];
+    const detailTabStops = [
+      { type: TabStopType.LEFT, position: 2200 },
+      { type: TabStopType.LEFT, position: 2420 },
+    ];
+    const halfColTabStops = [{ type: TabStopType.LEFT, position: HALF_WIDTH }];
+    const rightEdgeTabStops = [{ type: TabStopType.RIGHT, position: CONTENT_WIDTH }];
 
-    // 2. Center Title (Only for internship OL)
+    // 1. Header: No. & Perihal sebagai teks biasa (tab stops) + Logo DPP di kanan atas
     if (data.type === "internship") {
+      if (arrayBuffer) {
+        children.push(
+          new Paragraph({
+            alignment: AlignmentType.RIGHT,
+            children: [
+              new ImageRun({
+                data: arrayBuffer,
+                transformation: { width: 134, height: 58 },
+                type: "png",
+              }),
+            ],
+            spacing: { after: 100 },
+          })
+        );
+      }
       children.push(
         new Paragraph({
           alignment: AlignmentType.CENTER,
@@ -241,10 +399,11 @@ export const generateOfferingLetterDocx = async (
             new TextRun({
               text: "SURAT PENAWARAN MAGANG",
               bold: true,
+              font: FONT,
               size: 24,
             }),
           ],
-          spacing: { before: 60, after: 30 },
+          spacing: { before: 40, after: 40, line: LINE_SPACING },
         }),
         new Paragraph({
           alignment: AlignmentType.CENTER,
@@ -252,254 +411,150 @@ export const generateOfferingLetterDocx = async (
             new TextRun({
               text: "(OFFERING LETTER)",
               bold: true,
+              font: FONT,
               size: 20,
             }),
           ],
-          spacing: { after: 160 },
+          spacing: { after: 180, line: LINE_SPACING },
+        }),
+        new Paragraph({
+          tabStops: olHeaderTabStops,
+          children: [
+            new TextRun({ text: "No.", font: FONT, size: BODY_SIZE }),
+            new TextRun({ children: [new Tab(), ":"], font: FONT, size: BODY_SIZE }),
+            new TextRun({
+              children: [new Tab(), data.nomorSurat || "-"],
+              bold: true,
+              font: FONT,
+              size: BODY_SIZE,
+            }),
+          ],
+          spacing: { after: 40, line: LINE_SPACING },
+        }),
+        new Paragraph({
+          tabStops: olHeaderTabStops,
+          children: [
+            new TextRun({ text: "Perihal", font: FONT, size: BODY_SIZE }),
+            new TextRun({ children: [new Tab(), ":"], font: FONT, size: BODY_SIZE }),
+            new TextRun({
+              children: [new Tab(), data.perihal],
+              bold: true,
+              font: FONT,
+              size: BODY_SIZE,
+            }),
+          ],
+          spacing: { after: 200, line: LINE_SPACING },
+        })
+      );
+    } else {
+      children.push(
+        new Paragraph({
+          tabStops: olHeaderTabStops,
+          children: [
+            ...(arrayBuffer
+              ? [
+                  new ImageRun({
+                    data: arrayBuffer,
+                    transformation: { width: 134, height: 58 },
+                    type: "png",
+                    floating: {
+                      horizontalPosition: {
+                        relative: HorizontalPositionRelativeFrom.MARGIN,
+                        align: HorizontalPositionAlign.RIGHT,
+                      },
+                      verticalPosition: {
+                        relative: VerticalPositionRelativeFrom.PARAGRAPH,
+                        offset: -91440,
+                      },
+                      wrap: {
+                        type: TextWrappingType.NONE,
+                      },
+                    },
+                  }),
+                ]
+              : []),
+            new TextRun({ text: "No.", font: FONT, size: BODY_SIZE }),
+            new TextRun({ children: [new Tab(), ":"], font: FONT, size: BODY_SIZE }),
+            new TextRun({
+              children: [new Tab(), data.nomorSurat || "-"],
+              bold: true,
+              font: FONT,
+              size: BODY_SIZE,
+            }),
+          ],
+          spacing: { after: 40, line: LINE_SPACING },
+        }),
+        new Paragraph({
+          tabStops: olHeaderTabStops,
+          children: [
+            new TextRun({ text: "Perihal", font: FONT, size: BODY_SIZE }),
+            new TextRun({ children: [new Tab(), ":"], font: FONT, size: BODY_SIZE }),
+            new TextRun({
+              children: [new Tab(), data.perihal],
+              bold: true,
+              font: FONT,
+              size: BODY_SIZE,
+            }),
+          ],
+          spacing: { after: 280, line: LINE_SPACING },
         })
       );
     }
 
-    // 3. Nomor & Perihal Table
-    children.push(
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        rows: [
-          new TableRow({
-            children: [
-              new TableCell({
-                width: { size: 15, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: "No.", bold: true })] })],
-                borders: tableNoBorders,
-              }),
-              new TableCell({
-                width: { size: 3, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-                borders: tableNoBorders,
-              }),
-              new TableCell({
-                width: { size: 82, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: data.nomorSurat || "-", bold: true })] })],
-                borders: tableNoBorders,
-              }),
-            ],
-          }),
-          new TableRow({
-            children: [
-              new TableCell({
-                width: { size: 15, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: "Perihal", bold: true })] })],
-                borders: tableNoBorders,
-              }),
-              new TableCell({
-                width: { size: 3, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-                borders: tableNoBorders,
-              }),
-              new TableCell({
-                width: { size: 82, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: data.perihal, bold: true })] })],
-                borders: tableNoBorders,
-              }),
-            ],
-          }),
-        ],
-      }),
-      new Paragraph({ spacing: { after: 120 } })
-    );
-
-    // 4. Opening Intro
+    // 2. Opening Intro
     children.push(
       new Paragraph({
         children: [
           new TextRun({
             text: "Sebagai tindak lanjut proses rekrutmen di PT Dian Pandu Pratama, berikut kami informasikan perincian hak dan benefit serta tugas dan tanggung jawab calon karyawan sebagaimana yang tercantum dalam kontrak kerja sebagai berikut:",
+            font: FONT,
+            size: BODY_SIZE,
           }),
         ],
-        spacing: { after: 120 },
+        spacing: { after: 180, line: LINE_SPACING },
         alignment: AlignmentType.JUSTIFIED,
       })
     );
 
-    // 5. Details Table
-    const detailRows: TableRow[] = [
-      new TableRow({
-        children: [
-          new TableCell({
-            width: { size: 25, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ children: [new TextRun({ text: "Nama", bold: true })] })],
-            borders: tableNoBorders,
-          }),
-          new TableCell({
-            width: { size: 3, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-            borders: tableNoBorders,
-          }),
-          new TableCell({
-            width: { size: 72, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ children: [new TextRun({ text: data.nama })] })],
-            borders: tableNoBorders,
-          }),
-        ],
-      }),
-      new TableRow({
-        children: [
-          new TableCell({
-            width: { size: 25, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ children: [new TextRun({ text: "Posisi", bold: true })] })],
-            borders: tableNoBorders,
-          }),
-          new TableCell({
-            width: { size: 3, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-            borders: tableNoBorders,
-          }),
-          new TableCell({
-            width: { size: 72, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ children: [new TextRun({ text: data.posisi })] })],
-            borders: tableNoBorders,
-          }),
-        ],
-      }),
-    ];
+    // 3. Candidate Details (pure text paragraphs with hanging indent + tab stops, ZERO table)
+    const detailItems: Array<{ label: string; value: string; justify?: boolean }> =
+      data.type === "employee"
+        ? [
+            { label: "Nama", value: data.nama || "-" },
+            { label: "Posisi", value: data.posisi || "-" },
+            { label: "Masa Kontrak", value: data.masaKontrak || "-" },
+            { label: "Point Of Hire", value: data.pointOfHire || "-" },
+            { label: "Area", value: data.area || "-" },
+            {
+              label: "Roster & Jam Kerja",
+              value: data.rosterJamKerja || "-",
+              justify: true,
+            },
+          ]
+        : [
+            { label: "Nama", value: data.nama || "-" },
+            { label: "Posisi", value: data.posisi || "-" },
+            { label: "Area", value: data.area || "-" },
+            { label: "Masa Kontrak", value: data.masaKontrak || "-" },
+          ];
 
-    if (data.type === "employee") {
-      detailRows.push(
-        new TableRow({
+    detailItems.forEach((item, idx) => {
+      children.push(
+        new Paragraph({
+          tabStops: detailTabStops,
+          indent: { left: 2420, hanging: 2420 },
+          alignment: item.justify ? AlignmentType.JUSTIFIED : AlignmentType.LEFT,
           children: [
-            new TableCell({
-              width: { size: 25, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: "Masa Kontrak", bold: true })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 3, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 72, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: data.masaKontrak || "-" })] })],
-              borders: tableNoBorders,
-            }),
+            new TextRun({ text: item.label, font: FONT, size: BODY_SIZE }),
+            new TextRun({ children: [new Tab(), ":"], font: FONT, size: BODY_SIZE }),
+            new TextRun({ children: [new Tab(), item.value], font: FONT, size: BODY_SIZE }),
           ],
-        }),
-        new TableRow({
-          children: [
-            new TableCell({
-              width: { size: 25, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: "Point Of Hire", bold: true })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 3, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 72, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: data.pointOfHire || "-" })] })],
-              borders: tableNoBorders,
-            }),
-          ],
-        }),
-        new TableRow({
-          children: [
-            new TableCell({
-              width: { size: 25, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: "Area", bold: true })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 3, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 72, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: data.area || "-" })] })],
-              borders: tableNoBorders,
-            }),
-          ],
-        }),
-        new TableRow({
-          children: [
-            new TableCell({
-              width: { size: 25, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: "Roster & Jam Kerja", bold: true })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 3, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 72, type: WidthType.PERCENTAGE },
-              children: [
-                new Paragraph({
-                  children: [new TextRun({ text: data.rosterJamKerja || "-" })],
-                  alignment: AlignmentType.JUSTIFIED,
-                }),
-              ],
-              borders: tableNoBorders,
-            }),
-          ],
+          spacing: { after: idx === detailItems.length - 1 ? 180 : 60, line: LINE_SPACING },
         })
       );
-    } else {
-      // Internship
-      detailRows.push(
-        new TableRow({
-          children: [
-            new TableCell({
-              width: { size: 25, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: "Area", bold: true })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 3, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 72, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: data.area || "-" })] })],
-              borders: tableNoBorders,
-            }),
-          ],
-        }),
-        new TableRow({
-          children: [
-            new TableCell({
-              width: { size: 25, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: "Masa Kontrak", bold: true })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 3, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-              borders: tableNoBorders,
-            }),
-            new TableCell({
-              width: { size: 72, type: WidthType.PERCENTAGE },
-              children: [new Paragraph({ children: [new TextRun({ text: data.masaKontrak || "-" })] })],
-              borders: tableNoBorders,
-            }),
-          ],
-        })
-      );
-    }
+    });
 
-    children.push(
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        rows: detailRows,
-      }),
-      new Paragraph({ spacing: { after: 120 } })
-    );
-
-    // 6. Transition
+    // 4. Transition
     children.push(
       new Paragraph({
         children: [
@@ -508,154 +563,188 @@ export const generateOfferingLetterDocx = async (
               data.type === "employee"
                 ? "Kepada calon karyawan tersebut akan diberikan tanggung jawab dan memiliki Hak sebagai berikut:"
                 : "Kepada calon Magang tersebut akan diberikan hak serta tugas dan tanggung jawab sebagai berikut:",
+            font: FONT,
+            size: BODY_SIZE,
           }),
         ],
-        spacing: { after: 100 },
+        spacing: { after: 140, line: LINE_SPACING },
       })
     );
 
-    // 7. Tanggung Jawab
+    // 5. Tanggung Jawab (flush left matching PDF)
     children.push(
       new Paragraph({
         children: [
           new TextRun({
             text: data.type === "employee" ? "Tanggung Jawab:" : "Tugas dan Tanggung Jawab:",
             bold: true,
+            font: FONT,
+            size: BODY_SIZE,
           }),
         ],
-        spacing: { after: 40 },
+        spacing: { after: 60, line: LINE_SPACING },
       })
     );
 
-    data.tanggungJawab.forEach((tj, idx) => {
-      children.push(
-        new Paragraph({
-          children: [new TextRun({ text: `${idx + 1}.  ${tj}` })],
-          indent: { left: 360 },
-          spacing: { after: 30 },
-        })
-      );
-    });
-
-    children.push(new Paragraph({ spacing: { after: 80 } }));
-
-    // 8. Hak
-    children.push(
-      new Paragraph({
-        children: [new TextRun({ text: "Hak:", bold: true })],
-        spacing: { after: 40 },
-      })
-    );
-
-    data.hak.forEach((h, idx) => {
-      children.push(
-        new Paragraph({
-          children: [new TextRun({ text: `${idx + 1}.  ${h}` })],
-          indent: { left: 360 },
-          spacing: { after: 30 },
-        })
-      );
-    });
-
-    // 9. Benefit (Internship & Employee if provided)
-    if (data.benefit && data.benefit.length > 0) {
-      children.push(
-        new Paragraph({
-          children: [new TextRun({ text: "Benefit:", bold: true })],
-          spacing: { before: 80, after: 40 },
-        })
-      );
-      data.benefit.forEach((b, idx) => {
+    data.tanggungJawab
+      .filter((t) => t.trim() !== "")
+      .forEach((tj, idx) => {
         children.push(
           new Paragraph({
-            children: [new TextRun({ text: `${idx + 1}.  ${b}` })],
-            indent: { left: 360 },
-            spacing: { after: 30 },
+            children: [new TextRun({ text: `${idx + 1}.  ${tj}`, font: FONT, size: BODY_SIZE })],
+            spacing: { after: 45, line: LINE_SPACING },
+          })
+        );
+      });
+
+    // 6. Hak (items containing ":" align ":" to HALF_WIDTH = exact alignment with "Ditanggung Karyawan:")
+    children.push(
+      new Paragraph({
+        children: [new TextRun({ text: "Hak:", bold: true, font: FONT, size: BODY_SIZE })],
+        spacing: { before: 140, after: 60, line: LINE_SPACING },
+      })
+    );
+
+    data.hak
+      .filter((h) => h.trim() !== "")
+      .forEach((h, idx) => {
+        const colonIdx = h.indexOf(":");
+        if (colonIdx !== -1) {
+          const labelPart = h.slice(0, colonIdx).trim();
+          const valuePart = h.slice(colonIdx + 1).trim();
+          children.push(
+            new Paragraph({
+              tabStops: halfColTabStops,
+              indent: { left: HALF_WIDTH + 140, hanging: HALF_WIDTH + 140 },
+              children: [
+                new TextRun({
+                  text: `${idx + 1}.  ${labelPart}`,
+                  font: FONT,
+                  size: BODY_SIZE,
+                }),
+                new TextRun({
+                  children: [new Tab(), `: ${valuePart}`],
+                  font: FONT,
+                  size: BODY_SIZE,
+                }),
+              ],
+              spacing: { after: 45, line: LINE_SPACING },
+            })
+          );
+        } else {
+          children.push(
+            new Paragraph({
+              children: [new TextRun({ text: `${idx + 1}.  ${h}`, font: FONT, size: BODY_SIZE })],
+              spacing: { after: 45, line: LINE_SPACING },
+            })
+          );
+        }
+      });
+
+    // 7. Benefit (if provided)
+    const filteredBenefit = (data.benefit || []).filter((b) => b.trim() !== "");
+    if (filteredBenefit.length > 0) {
+      children.push(
+        new Paragraph({
+          children: [new TextRun({ text: "Benefit:", bold: true, font: FONT, size: BODY_SIZE })],
+          spacing: { before: 140, after: 60, line: LINE_SPACING },
+        })
+      );
+      filteredBenefit.forEach((b, idx) => {
+        children.push(
+          new Paragraph({
+            children: [new TextRun({ text: `${idx + 1}.  ${b}`, font: FONT, size: BODY_SIZE })],
+            spacing: { after: 45, line: LINE_SPACING },
           })
         );
       });
     }
 
-    // 10. BPJS Section (Employee only)
+    // 8. BPJS Section (Employee only — pure 2-column tab-stopped paragraphs, ZERO table)
     if (data.type === "employee") {
-      const bpjsPerusahaan = [
-        "1. BPJS Ketenagakerjaan / JHT  : 3.7%",
-        "2. BPJS Ketenagakerjaan / JKK  : 0.89%",
-        "3. BPJS Ketenagakerjaan / JKM  : 0.3%",
-        "4. BPJS Ketenagakerjaan / JP   : 2%",
-        "5. BPJS Kesehatan              : 4%",
-      ];
-      const bpjsKaryawan = [
-        "1. BPJS Ketenagakerjaan / JHT  : 2%",
-        "2. BPJS Ketenagakerjaan / JP   : 1%",
-        "3. BPJS Kesehatan              : 1%",
-        "4. PPH21",
-        "5. Potongan koperasi karyawan",
-      ];
+      const bpjsPerusahaanList =
+        data.bpjsPerusahaan && data.bpjsPerusahaan.length > 0
+          ? data.bpjsPerusahaan.map(
+              (item, idx) => `${idx + 1}. ${item.label}${item.value ? ` : ${item.value}` : ""}`
+            )
+          : [
+              "1. BPJS Ketenagakerjaan / JHT : 3,7%",
+              "2. BPJS Ketenagakerjaan / JKK : 0,89%",
+              "3. BPJS Ketenagakerjaan / JKM : 0,3%",
+              "4. BPJS Ketenagakerjaan / JP : 2%",
+              "5. BPJS Kesehatan : 4%",
+            ];
+
+      const bpjsKaryawanList =
+        data.bpjsKaryawan && data.bpjsKaryawan.length > 0
+          ? data.bpjsKaryawan.map(
+              (item, idx) => `${idx + 1}. ${item.label}${item.value ? ` : ${item.value}` : ""}`
+            )
+          : [
+              "1. BPJS Ketenagakerjaan / JHT : 2%",
+              "2. BPJS Ketenagakerjaan / JP : 1%",
+              "3. BPJS Kesehatan : 1%",
+              "4. PPH21",
+              "5. Potongan koperasi karyawan",
+            ];
 
       children.push(
-        new Paragraph({ spacing: { after: 60 } }),
-        new Table({
-          width: { size: 100, type: WidthType.PERCENTAGE },
-          rows: [
-            new TableRow({
-              children: [
-                new TableCell({
-                  width: { size: 50, type: WidthType.PERCENTAGE },
-                  children: [
-                    new Paragraph({
-                      children: [new TextRun({ text: "Ditanggung Perusahaan:", bold: true })],
-                      spacing: { after: 40 },
-                    }),
-                    ...bpjsPerusahaan.map(
-                      (item) =>
-                        new Paragraph({
-                          children: [new TextRun({ text: item, size: 20 })],
-                          spacing: { after: 20 },
-                        })
-                    ),
-                  ],
-                  borders: tableNoBorders,
-                }),
-                new TableCell({
-                  width: { size: 50, type: WidthType.PERCENTAGE },
-                  children: [
-                    new Paragraph({
-                      children: [new TextRun({ text: "Ditanggung Karyawan:", bold: true })],
-                      spacing: { after: 40 },
-                    }),
-                    ...bpjsKaryawan.map(
-                      (item) =>
-                        new Paragraph({
-                          children: [new TextRun({ text: item, size: 20 })],
-                          spacing: { after: 20 },
-                        })
-                    ),
-                  ],
-                  borders: tableNoBorders,
-                }),
-              ],
+        new Paragraph({
+          tabStops: halfColTabStops,
+          children: [
+            new TextRun({ text: "Ditanggung Perusahaan:", bold: true, font: FONT, size: BODY_SIZE }),
+            new TextRun({
+              children: [new Tab(), "Ditanggung Karyawan:"],
+              bold: true,
+              font: FONT,
+              size: BODY_SIZE,
             }),
           ],
-        }),
-        new Paragraph({ spacing: { after: 100 } })
+          spacing: { before: 150, after: 60, line: LINE_SPACING },
+        })
       );
+
+      const maxBpjsRows = Math.max(bpjsPerusahaanList.length, bpjsKaryawanList.length);
+      for (let i = 0; i < maxBpjsRows; i++) {
+        const leftText = bpjsPerusahaanList[i] || "";
+        const rightText = bpjsKaryawanList[i] || "";
+        children.push(
+          new Paragraph({
+            tabStops: halfColTabStops,
+            children: [
+              new TextRun({ text: leftText, font: FONT, size: 20 }),
+              ...(rightText
+                ? [new TextRun({ children: [new Tab(), rightText], font: FONT, size: 20 })]
+                : []),
+            ],
+            spacing: { after: i === maxBpjsRows - 1 ? 180 : 40, line: 288 },
+          })
+        );
+      }
     }
 
-    // 11. Closing Paragraphs
+    // 9. Closing Paragraphs
     if (data.type === "employee") {
       children.push(
         new Paragraph({
-          children: [new TextRun({ text: "Demikian Surat Penawaran Kerja ini kami sampaikan." })],
-          spacing: { before: 80, after: 80 },
+          children: [
+            new TextRun({
+              text: "Demikian Surat Penawaran Kerja ini kami sampaikan.",
+              font: FONT,
+              size: BODY_SIZE,
+            }),
+          ],
+          spacing: { before: 40, after: 120, line: LINE_SPACING },
         }),
         new Paragraph({
           children: [
             new TextRun({
               text: "Atas perhatian dan kesediaan Saudara untuk bergabung bersama PT Dian Pandu Pratama, kami ucapkan terima kasih.",
+              font: FONT,
+              size: BODY_SIZE,
             }),
           ],
-          spacing: { after: 160 },
+          spacing: { after: 220, line: LINE_SPACING },
         })
       );
     } else {
@@ -664,91 +753,104 @@ export const generateOfferingLetterDocx = async (
           children: [
             new TextRun({
               text: "Demikian Offering Letter ini kami sampaikan. Apabila Anda setuju dengan penawaran yang diberikan, silahkan tanda tangani offering letter ini di tempat yang sudah disediakan. Apabila masih ada hal-hal yang ingin ditanyakan seputar penawaran kerja ini, silahkan menghubungi tim recruitment untuk pertanyaan lebih lanjut. Atas perhatian dan Kerjasama kami ucapkan terima kasih.",
+              font: FONT,
+              size: BODY_SIZE,
             }),
           ],
           alignment: AlignmentType.JUSTIFIED,
-          spacing: { before: 80, after: 160 },
+          spacing: { before: 100, after: 220, line: LINE_SPACING },
         })
       );
     }
 
-    // 12. Signatures Table
+    // 10. Date & Signatures (pure text with right-edge tab stop + faded DPP watermark logo, ZERO table)
     const todayFormatted = new Date().toLocaleDateString("id-ID", {
       day: "numeric",
       month: "long",
       year: "numeric",
     });
 
+    const leftSigneeName = data.type === "employee" ? "Mursidi" : "Felix Deo Gratias";
+    const leftSigneeTitle =
+      data.type === "employee"
+        ? "Recruitment & People Development Dept. Head"
+        : "Koordinator Recruitment HO";
+    const rightSigneeTitle =
+      data.type === "employee" ? "Calon Karyawan" : "Calon Karyawan Magang";
+
     children.push(
       new Paragraph({
-        children: [new TextRun({ text: `Cikarang, ${todayFormatted}` })],
-        spacing: { after: 100 },
+        children: [new TextRun({ text: `Cikarang, ${todayFormatted}`, font: FONT, size: BODY_SIZE })],
+        spacing: { after: 140, line: LINE_SPACING },
       }),
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        rows: [
-          new TableRow({
-            children: [
-              new TableCell({
-                width: { size: 50, type: WidthType.PERCENTAGE },
-                children: [
-                  new Paragraph({ children: [new TextRun({ text: "Mengetahui," })], spacing: { after: 700 } }),
-                  new Paragraph({
-                    children: [
-                      new TextRun({
-                        text: data.type === "employee" ? "Mursidi" : "Felix Deo Gratias",
-                        bold: true,
-                      }),
-                    ],
-                  }),
-                  new Paragraph({
-                    children: [
-                      new TextRun({
-                        text:
-                          data.type === "employee"
-                            ? "Recruitment & People Development Dept. Head"
-                            : "Koordinator Recruitment HO",
-                        size: 18,
-                        italics: true,
-                      }),
-                    ],
-                  }),
-                ],
-                borders: tableNoBorders,
-              }),
-              new TableCell({
-                width: { size: 50, type: WidthType.PERCENTAGE },
-                children: [
-                  new Paragraph({
-                    alignment: AlignmentType.RIGHT,
-                    children: [new TextRun({ text: "Menyetujui," })],
-                    spacing: { after: 700 },
-                  }),
-                  new Paragraph({
-                    alignment: AlignmentType.RIGHT,
-                    children: [new TextRun({ text: data.nama, bold: true })],
-                  }),
-                  new Paragraph({
-                    alignment: AlignmentType.RIGHT,
-                    children: [
-                      new TextRun({
-                        text: data.type === "employee" ? "Calon Karyawan" : "Calon Karyawan Magang",
-                        size: 18,
-                        italics: true,
-                      }),
-                    ],
-                  }),
-                ],
-                borders: tableNoBorders,
-              }),
-            ],
+      new Paragraph({
+        tabStops: rightEdgeTabStops,
+        children: [
+          new TextRun({ text: "Mengetahui,", font: FONT, size: BODY_SIZE }),
+          new TextRun({ children: [new Tab(), "Menyetujui,"], font: FONT, size: BODY_SIZE }),
+        ],
+        spacing: { after: 100, line: LINE_SPACING },
+      }),
+      ...(fadedLogoBuffer
+        ? [
+            new Paragraph({
+              children: [
+                new ImageRun({
+                  data: fadedLogoBuffer,
+                  transformation: { width: 96, height: 41 },
+                  type: "png",
+                }),
+              ],
+              spacing: { before: 60, after: 160 },
+            }),
+          ]
+        : [new Paragraph({ spacing: { after: 560 } })]),
+      new Paragraph({
+        tabStops: rightEdgeTabStops,
+        children: [
+          new TextRun({ text: leftSigneeName, bold: true, font: FONT, size: BODY_SIZE }),
+          new TextRun({
+            children: [new Tab(), data.nama || "-"],
+            bold: true,
+            font: FONT,
+            size: BODY_SIZE,
           }),
         ],
+        spacing: { after: 30, line: LINE_SPACING },
+      }),
+      new Paragraph({
+        tabStops: rightEdgeTabStops,
+        children: [
+          new TextRun({ text: leftSigneeTitle, font: FONT, size: 18, color: "555555" }),
+          new TextRun({
+            children: [new Tab(), rightSigneeTitle],
+            font: FONT,
+            size: 18,
+            color: "555555",
+          }),
+        ],
+        spacing: { line: 260 },
       })
     );
 
+    // 11. Footer (Official DPP right-aligned address + red vertical divider + gray location pin, ZERO table)
+    const footer = await buildDppDocxFooter(FONT);
+
     const doc = new Document({
-      sections: [{ properties: { page: { margin: { top: 720, right: 720, bottom: 720, left: 720 } } }, children }],
+      sections: [
+        {
+          properties: {
+            page: {
+              size: { width: 11906, height: 16838 }, // Explicit A4
+              margin: { top: 680, right: 920, bottom: 680, left: 920, footer: 360 },
+            },
+          },
+          footers: {
+            default: footer,
+          },
+          children,
+        },
+      ],
     });
 
     const blobResult = await Packer.toBlob(doc);
@@ -950,8 +1052,23 @@ export const generateDocx = async (data: OfferingLetterData, logoUrl: string = "
       })
     );
 
+    const mcuFooter = await buildDppDocxFooter("Times New Roman");
+
     const doc = new Document({
-      sections: [{ properties: {}, children }],
+      sections: [
+        {
+          properties: {
+            page: {
+              size: { width: 11906, height: 16838 }, // Explicit A4
+              margin: { top: 720, right: 920, bottom: 720, left: 920, footer: 360 },
+            },
+          },
+          footers: {
+            default: mcuFooter,
+          },
+          children,
+        },
+      ],
     });
 
     const blobResult = await Packer.toBlob(doc);
@@ -1115,8 +1232,23 @@ export const generateMcuDocx = async (data: McuLetterData, logoUrl: string = "/i
       })
     );
 
+    const mcuFooter = await buildDppDocxFooter("Times New Roman");
+
     const doc = new Document({
-      sections: [{ properties: {}, children }],
+      sections: [
+        {
+          properties: {
+            page: {
+              size: { width: 11906, height: 16838 }, // Explicit A4
+              margin: { top: 720, right: 920, bottom: 720, left: 920, footer: 360 },
+            },
+          },
+          footers: {
+            default: mcuFooter,
+          },
+          children,
+        },
+      ],
     });
 
     const blobResult = await Packer.toBlob(doc);
@@ -1136,102 +1268,77 @@ export const generateMcuBatchDocx = async (
 ) => {
   try {
     const arrayBuffer = await fetchLogoBuffer(logoUrl);
+    const fadedLogoBuffer = await fetchFadedLogoBuffer(logoUrl, 0.22);
     const children: any[] = [];
 
-    const tableNoBorders = {
-      top: { style: BorderStyle.NONE, size: 0, color: "auto" },
-      bottom: { style: BorderStyle.NONE, size: 0, color: "auto" },
-      left: { style: BorderStyle.NONE, size: 0, color: "auto" },
-      right: { style: BorderStyle.NONE, size: 0, color: "auto" },
-    };
+    // 1. Header: No. Surat & Perihal sebagai teks biasa (tab stops) sejajar dengan Logo DPP (floating di kanan atas)
+    const headerTabStops = [
+      { type: TabStopType.LEFT, position: 1440 },
+      { type: TabStopType.LEFT, position: 1620 },
+    ];
 
-    // 1. Top Right Logo
-    if (arrayBuffer) {
-      children.push(
-        new Paragraph({
-          alignment: AlignmentType.RIGHT,
-          children: [
-            new ImageRun({
-              data: arrayBuffer,
-              transformation: { width: 68, height: 55 },
-              type: "png",
-            }),
-          ],
-          spacing: { after: 30 },
-        }),
-        new Paragraph({
-          alignment: AlignmentType.RIGHT,
-          children: [
-            new TextRun({
-              text: "dian pandu pratama",
-              bold: true,
-              size: 18,
-            }),
-          ],
-          spacing: { after: 140 },
-        })
-      );
-    }
-
-    // 2. No Surat & Perihal
     children.push(
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        rows: [
-          new TableRow({
-            children: [
-              new TableCell({
-                width: { size: 15, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: "No. Surat", bold: true })] })],
-                borders: tableNoBorders,
-              }),
-              new TableCell({
-                width: { size: 3, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-                borders: tableNoBorders,
-              }),
-              new TableCell({
-                width: { size: 82, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: data.nomorSurat, bold: true })] })],
-                borders: tableNoBorders,
-              }),
-            ],
-          }),
-          new TableRow({
-            children: [
-              new TableCell({
-                width: { size: 15, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: "Perihal", bold: true })] })],
-                borders: tableNoBorders,
-              }),
-              new TableCell({
-                width: { size: 3, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: ":" })] })],
-                borders: tableNoBorders,
-              }),
-              new TableCell({
-                width: { size: 82, type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: data.perihal || "Surat Pengantar MCU", bold: true })] })],
-                borders: tableNoBorders,
-              }),
-            ],
-          }),
+      new Paragraph({
+        tabStops: headerTabStops,
+        children: [
+          ...(arrayBuffer
+            ? [
+                new ImageRun({
+                  data: arrayBuffer,
+                  transformation: { width: 134, height: 58 },
+                  type: "png",
+                  floating: {
+                    horizontalPosition: {
+                      relative: HorizontalPositionRelativeFrom.MARGIN,
+                      align: HorizontalPositionAlign.RIGHT,
+                    },
+                    verticalPosition: {
+                      relative: VerticalPositionRelativeFrom.PARAGRAPH,
+                      offset: -91440,
+                    },
+                    wrap: {
+                      type: TextWrappingType.NONE,
+                    },
+                  },
+                }),
+              ]
+            : []),
+          new TextRun({ text: "No. Surat", font: "Times New Roman", size: 22 }),
+          new TextRun({ children: [new Tab(), ":"], font: "Times New Roman", size: 22 }),
+          new TextRun({ children: [new Tab(), data.nomorSurat || "-"], font: "Times New Roman", size: 22 }),
         ],
+        spacing: { after: 30 },
       }),
-      new Paragraph({ spacing: { after: 120 } })
+      new Paragraph({
+        tabStops: headerTabStops,
+        children: [
+          new TextRun({ text: "Perihal", font: "Times New Roman", size: 22 }),
+          new TextRun({ children: [new Tab(), ":"], font: "Times New Roman", size: 22 }),
+          new TextRun({ children: [new Tab(), data.perihal || "Surat Pengantar MCU"], font: "Times New Roman", size: 22 }),
+        ],
+        spacing: { after: 240 },
+      })
     );
 
-    // 3. Recipient
+    // 3. Recipient (with 3-row formatted address)
+    const clinicAddressLines = formatClinicAddressLines(data.klinikAlamat);
     children.push(
-      new Paragraph({ children: [new TextRun({ text: "Kepada Yth," })], spacing: { after: 40 } }),
-      new Paragraph({ children: [new TextRun({ text: data.klinikNama, bold: true })] }),
-      new Paragraph({ children: [new TextRun({ text: data.klinikAlamat, bold: true })] }),
-      new Paragraph({ children: [new TextRun({ text: "Di-Tempat", bold: true })], spacing: { after: 140 } }),
-      new Paragraph({ children: [new TextRun({ text: "Dengan Hormat," })], spacing: { after: 40 } }),
+      new Paragraph({ children: [new TextRun({ text: "Kepada Yth,", font: "Times New Roman", size: 22 })], spacing: { after: 60 } }),
+      new Paragraph({ children: [new TextRun({ text: data.klinikNama, bold: true, font: "Times New Roman", size: 22 })] }),
+      ...clinicAddressLines.map(
+        (line) =>
+          new Paragraph({
+            children: [new TextRun({ text: line, font: "Times New Roman", size: 22 })],
+          })
+      ),
+      new Paragraph({ children: [new TextRun({ text: "Di-Tempat", bold: true, font: "Times New Roman", size: 22 })], spacing: { after: 140 } }),
+      new Paragraph({ children: [new TextRun({ text: "Dengan Hormat,", font: "Times New Roman", size: 22 })], spacing: { after: 40 } }),
       new Paragraph({
         children: [
           new TextRun({
             text: "Mohon untuk dapat diberikan pelayanan medis kepada karyawan PT. Dian Pandu Pratama, berikut :",
+            font: "Times New Roman",
+            size: 22,
           }),
         ],
         spacing: { after: 100 },
@@ -1261,7 +1368,7 @@ export const generateMcuBatchDocx = async (
           children: [
             new Paragraph({
               alignment: AlignmentType.CENTER,
-              children: [new TextRun({ text: col.text, bold: true, size: 18 })],
+              children: [new TextRun({ text: col.text, bold: true, font: "Times New Roman", size: 20 })],
             }),
           ],
           borders: tableHeaderBorders,
@@ -1273,32 +1380,32 @@ export const generateMcuBatchDocx = async (
         children: [
           new TableCell({
             width: { size: 6, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: String(idx + 1), size: 18 })] })],
+            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: String(idx + 1), font: "Times New Roman", size: 18 })] })],
             borders: tableHeaderBorders,
           }),
           new TableCell({
             width: { size: 24, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: cand.nama.toUpperCase(), bold: true, size: 18 })] })],
+            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: cand.nama.toUpperCase(), font: "Times New Roman", size: 18 })] })],
             borders: tableHeaderBorders,
           }),
           new TableCell({
             width: { size: 20, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: cand.nik, size: 18 })] })],
+            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: cand.nik, font: "Times New Roman", size: 18 })] })],
             borders: tableHeaderBorders,
           }),
           new TableCell({
             width: { size: 16, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: cand.posisi.toUpperCase(), size: 18 })] })],
+            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: cand.posisi.toUpperCase(), font: "Times New Roman", size: 18 })] })],
             borders: tableHeaderBorders,
           }),
           new TableCell({
             width: { size: 14, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: cand.kategori.toUpperCase(), size: 18 })] })],
+            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: cand.kategori.toUpperCase(), font: "Times New Roman", size: 18 })] })],
             borders: tableHeaderBorders,
           }),
           new TableCell({
             width: { size: 20, type: WidthType.PERCENTAGE },
-            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: cand.paketMcu, size: 16 })] })],
+            children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: cand.paketMcu, font: "Times New Roman", size: 18 })] })],
             borders: tableHeaderBorders,
           }),
         ],
@@ -1313,45 +1420,59 @@ export const generateMcuBatchDocx = async (
       new Paragraph({ spacing: { after: 120 } })
     );
 
-    // 5. Follow-up Details
+    // 5. Follow-up Details (teks biasa dengan indentasi 3x tab = 2160 twips + tab stops sejajar)
+    const picTabStops = [
+      { type: TabStopType.LEFT, position: 3600 },
+      { type: TabStopType.LEFT, position: 3780 },
+    ];
+
     children.push(
       new Paragraph({
         children: [
           new TextRun({
             text: "Apabila yang bersangkutan memerlukan tindakan medis lebih lanjut harap segera menghubungi :",
+            font: "Times New Roman",
+            size: 22,
           }),
         ],
         spacing: { after: 40 },
       }),
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        rows: [
-          new TableRow({
-            children: [
-              new TableCell({ width: { size: 20, type: WidthType.PERCENTAGE }, children: [new Paragraph({ children: [new TextRun({ text: "Nama" })] })], borders: tableNoBorders }),
-              new TableCell({ width: { size: 3, type: WidthType.PERCENTAGE }, children: [new Paragraph({ children: [new TextRun({ text: ":" })] })], borders: tableNoBorders }),
-              new TableCell({ width: { size: 77, type: WidthType.PERCENTAGE }, children: [new Paragraph({ children: [new TextRun({ text: data.picNama || "Annisa Nur Cahya Rahmadani", bold: true })] })], borders: tableNoBorders }),
-            ],
-          }),
-          new TableRow({
-            children: [
-              new TableCell({ width: { size: 20, type: WidthType.PERCENTAGE }, children: [new Paragraph({ children: [new TextRun({ text: "Jabatan" })] })], borders: tableNoBorders }),
-              new TableCell({ width: { size: 3, type: WidthType.PERCENTAGE }, children: [new Paragraph({ children: [new TextRun({ text: ":" })] })], borders: tableNoBorders }),
-              new TableCell({ width: { size: 77, type: WidthType.PERCENTAGE }, children: [new Paragraph({ children: [new TextRun({ text: data.picJabatan || "Recruitment Staff" })] })], borders: tableNoBorders }),
-            ],
-          }),
-          new TableRow({
-            children: [
-              new TableCell({ width: { size: 20, type: WidthType.PERCENTAGE }, children: [new Paragraph({ children: [new TextRun({ text: "No. Telepon" })] })], borders: tableNoBorders }),
-              new TableCell({ width: { size: 3, type: WidthType.PERCENTAGE }, children: [new Paragraph({ children: [new TextRun({ text: ":" })] })], borders: tableNoBorders }),
-              new TableCell({ width: { size: 77, type: WidthType.PERCENTAGE }, children: [new Paragraph({ children: [new TextRun({ text: data.picTelepon || "0895-2305-7314" })] })], borders: tableNoBorders }),
-            ],
-          }),
-        ],
-      }),
-      new Paragraph({ spacing: { after: 80 } }),
       new Paragraph({
-        children: [new TextRun({ text: "Kemudian untuk hasil MCU (WAJIB) harap dikirimkan ke :" })],
+        indent: { left: 2160 },
+        tabStops: picTabStops,
+        children: [
+          new TextRun({ text: "Nama", font: "Times New Roman", size: 22 }),
+          new TextRun({ children: [new Tab(), ":"], font: "Times New Roman", size: 22 }),
+          new TextRun({ children: [new Tab(), data.picNama || "Annisa Nur Cahya Rahmadani"], font: "Times New Roman", size: 22 }),
+        ],
+        spacing: { after: 20 },
+      }),
+      new Paragraph({
+        indent: { left: 2160 },
+        tabStops: picTabStops,
+        children: [
+          new TextRun({ text: "Jabatan", font: "Times New Roman", size: 22 }),
+          new TextRun({ children: [new Tab(), ":"], font: "Times New Roman", size: 22 }),
+          new TextRun({ children: [new Tab(), data.picJabatan || "Recruitment Staff"], font: "Times New Roman", size: 22 }),
+        ],
+        spacing: { after: 20 },
+      }),
+      new Paragraph({
+        indent: { left: 2160 },
+        tabStops: picTabStops,
+        children: [
+          new TextRun({ text: "No. Telepon", font: "Times New Roman", size: 22 }),
+          new TextRun({ children: [new Tab(), ":"], font: "Times New Roman", size: 22 }),
+          new TextRun({ children: [new Tab(), data.picTelepon || "0895-2305-7314"], font: "Times New Roman", size: 22 }),
+        ],
+        spacing: { after: 120 },
+      }),
+      new Paragraph({
+        children: [
+          new TextRun({ text: "Kemudian untuk hasil MCU ", font: "Times New Roman", size: 22 }),
+          new TextRun({ text: "(WAJIB)", bold: true, font: "Times New Roman", size: 22 }),
+          new TextRun({ text: " harap dikirimkan ke :", font: "Times New Roman", size: 22 }),
+        ],
         spacing: { after: 30 },
       })
     );
@@ -1368,63 +1489,108 @@ export const generateMcuBatchDocx = async (
     emailList.forEach((email) => {
       children.push(
         new Paragraph({
-          children: [new TextRun({ text: `•  ${email}`, color: "0000EE", underline: {} })],
-          indent: { left: 240 },
+          children: [
+            new TextRun({ text: "•   ", font: "Times New Roman", size: 22 }),
+            new TextRun({ text: email, color: "0000EE", underline: {}, font: "Times New Roman", size: 22 }),
+          ],
+          indent: { left: 360 },
           spacing: { after: 20 },
         })
       );
     });
 
-    // 6. Billing
+    // 6. Billing (Centered)
     children.push(
-      new Paragraph({ spacing: { after: 60 } }),
+      new Paragraph({ spacing: { after: 80 } }),
       new Paragraph({
-        children: [new TextRun({ text: "Tagihan biaya resume medis harap dikirimkan ke:" })],
-        indent: { left: 240 },
+        alignment: AlignmentType.CENTER,
+        children: [new TextRun({ text: "Tagihan biaya resume medis harap dikirimkan ke:", font: "Times New Roman", size: 22 })],
         spacing: { after: 20 },
       }),
       new Paragraph({
-        children: [new TextRun({ text: data.billingPerusahaan || "PT. Dian Pandu Pratama", bold: true })],
-        indent: { left: 280 },
+        alignment: AlignmentType.CENTER,
+        children: [new TextRun({ text: data.billingPerusahaan || "PT. Dian Pandu Pratama", bold: true, font: "Times New Roman", size: 22 })],
         spacing: { after: 20 },
       }),
       new Paragraph({
+        alignment: AlignmentType.CENTER,
         children: [
-          new TextRun({ text: "Up : " }),
-          new TextRun({ text: data.billingUp || "M Irfan Dzul Izzudin/ irfandzul@dpp.co.id" }),
+          new TextRun({ text: "Up : M Irfan Dzul Izzudin/ ", font: "Times New Roman", size: 22 }),
+          new TextRun({ text: "irfandzul@dpp.co.id", color: "0000EE", underline: {}, font: "Times New Roman", size: 22 }),
         ],
-        indent: { left: 280 },
         spacing: { after: 20 },
       }),
       new Paragraph({
+        alignment: AlignmentType.CENTER,
         children: [
           new TextRun({
-            text: data.billingAlamat || "Jl. Jababeka Blok I Kawasan Industri Jababeka (Patria Pos 7) Desa Harja Mekar, Kec. Cikarang Utara, Kab. Bekasi, Jawa Barat, 17530",
+            text: "Jl. Jababeka Blok i Kawasan Industri Jababeka (Patria Pos 7) Desa Harja Mekar,",
+            font: "Times New Roman",
+            size: 22,
           }),
         ],
-        indent: { left: 280 },
-        spacing: { after: 100 },
+        spacing: { after: 10 },
       }),
       new Paragraph({
-        children: [new TextRun({ text: "Atas perhatian dan kerjasamanya kami ucapkan terima kasih." })],
+        alignment: AlignmentType.CENTER,
+        children: [
+          new TextRun({
+            text: "Kec. Cikarang Utara, Kab. Bekasi, Jawa Barat, 17530",
+            font: "Times New Roman",
+            size: 22,
+          }),
+        ],
+        spacing: { after: 120 },
+      }),
+      new Paragraph({
+        children: [new TextRun({ text: "Atas perhatian dan kerjasamanya kami ucapkan terima kasih.", font: "Times New Roman", size: 22 })],
         spacing: { after: 120 },
       })
     );
 
-    // 7. Closing & Signature
+    // 7. Closing & Signature (with DPP Logo placeholder below PT. Dian Pandu Pratama)
     children.push(
       new Paragraph({
-        children: [new TextRun({ text: `${data.kota || "Cikarang"}, ${data.tanggalSurat || new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}` })],
-        spacing: { after: 40 },
+        children: [new TextRun({ text: `${data.kota || "Cikarang"}, ${data.tanggalSurat || new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}`, font: "Times New Roman", size: 22 })],
+        spacing: { after: 80 },
       }),
-      new Paragraph({ children: [new TextRun({ text: "Hormat kami," })] }),
-      new Paragraph({ children: [new TextRun({ text: "PT. Dian Pandu Pratama", bold: true })], spacing: { after: 450 } }),
-      new Paragraph({ children: [new TextRun({ text: data.signeeNama || "Mursidi", bold: true, underline: {} })] }),
-      new Paragraph({ children: [new TextRun({ text: data.signeeJabatan || "Recruitment & Development Dept. Head" })] })
+      new Paragraph({ children: [new TextRun({ text: "Hormat kami,", font: "Times New Roman", size: 22 })] }),
+      new Paragraph({ children: [new TextRun({ text: "PT. Dian Pandu Pratama", font: "Times New Roman", size: 22 })], spacing: { after: 60 } }),
+      ...(fadedLogoBuffer
+        ? [
+            new Paragraph({
+              children: [
+                new ImageRun({
+                  data: fadedLogoBuffer,
+                  transformation: { width: 96, height: 41 },
+                  type: "png",
+                }),
+              ],
+              spacing: { after: 80 },
+            }),
+          ]
+        : [new Paragraph({ spacing: { after: 360 } })]),
+      new Paragraph({ children: [new TextRun({ text: data.signeeNama || "Mursidi", bold: true, underline: {}, font: "Times New Roman", size: 22 })] }),
+      new Paragraph({ children: [new TextRun({ text: data.signeeJabatan || "Recruitment & Development Dept. Head", font: "Times New Roman", size: 22 })] })
     );
 
+    const mcuFooter = await buildDppDocxFooter("Times New Roman");
+
     const doc = new Document({
-      sections: [{ properties: {}, children }],
+      sections: [
+        {
+          properties: {
+            page: {
+              size: { width: 11906, height: 16838 }, // Explicit A4
+              margin: { top: 720, right: 920, bottom: 720, left: 920, footer: 360 },
+            },
+          },
+          footers: {
+            default: mcuFooter,
+          },
+          children,
+        },
+      ],
     });
 
     const cleanSuratNo = (data.nomorSurat || "MCU").replace(/[\/\\]/g, "_");
@@ -1438,22 +1604,21 @@ export const generateMcuBatchDocx = async (
 
 
 /**
- * Generate PDF from DOM Element using an isolated sandbox iframe
+ * Build a compressed A4 PDF Blob from a DOM Element using an isolated sandbox iframe.
  * Solves:
  * 1. Tailwind CSS v4 color parsing (oklch / modern CSS) crashing html2canvas.
  * 2. Cross-origin / tainted canvas errors from logo <img>.
  * 3. Element negative offset / zero opacity clipping issues.
- * 4. Multi-page A4 splitting.
+ * 4. Smart multi-page A4 splitting without slicing text/tables in half.
  */
-export const generatePdfFromElement = async (
+export const buildPdfBlobFromElement = async (
   elementId: string,
-  filename: string,
   logoUrl: string = "/logo_company.png"
-) => {
+): Promise<Blob | null> => {
   const element = document.getElementById(elementId);
   if (!element) {
     alert("Template dokumen tidak ditemukan.");
-    return;
+    return null;
   }
 
   // Pre-load logo as Base64 to ensure no CORS or tainted canvas issue
@@ -1593,6 +1758,35 @@ export const generatePdfFromElement = async (
     }
 
     const targetElement = iframeDoc.getElementById(elementId) || iframeDoc.body;
+
+    // Pastikan tinggi iframe mencakup seluruh tinggi dokumen agar elemen footer/multi-halaman tidak terpotong
+    const fullScrollHeight = Math.max(
+      1123,
+      targetElement.scrollHeight,
+      iframeDoc.body?.scrollHeight || 0
+    );
+    iframe.style.height = `${fullScrollHeight + 40}px`;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    // Ukur posisi vertikal setiap blok atomik (baris tabel, blok keep-together, paragraf, list)
+    // sebelum kanvas diambil agar pemotongan halaman multi-page TIDAK memotong teks atau baris tabel di tengah.
+    const targetRect = targetElement.getBoundingClientRect();
+    const atomicDomBlocks: Array<{ topCss: number; bottomCss: number }> = [];
+    if (targetRect.height > 0) {
+      const candidates = targetElement.querySelectorAll(
+        "tr, [data-pdf-keep-together], p, li, h1, h2, h3, h4"
+      );
+      candidates.forEach((el) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.height <= 0 || rect.width <= 0) return;
+        const topCss = rect.top - targetRect.top;
+        const bottomCss = rect.bottom - targetRect.top;
+        if (bottomCss > 0 && topCss < targetRect.height) {
+          atomicDomBlocks.push({ topCss, bottomCss });
+        }
+      });
+    }
+
     const canvas = await html2canvas(targetElement, {
       scale: 2,
       useCORS: true,
@@ -1606,37 +1800,48 @@ export const generatePdfFromElement = async (
       throw new Error("Gagal mengambil snapshot canvas dokumen.");
     }
 
+    const scaleY =
+      targetRect.height > 0 ? canvas.height / targetRect.height : 2;
+    const atomicBlocksPx = atomicDomBlocks.map((b) => ({
+      top: Math.max(0, Math.floor(b.topCss * scaleY)),
+      bottom: Math.min(canvas.height, Math.ceil(b.bottomCss * scaleY)),
+    }));
+
     // Deteksi batas bawah konten non-putih pada kanvas agar tidak menghasilkan halaman kosong di akhir PDF
-    const findEffectiveContentHeight = (srcCanvas: HTMLCanvasElement): number => {
-      const ctx = srcCanvas.getContext("2d", { willReadFrequently: true });
-      if (!ctx) return srcCanvas.height;
-      const { width, height } = srcCanvas;
-      const imageData = ctx.getImageData(0, 0, width, height).data;
-      const WHITE_THRESHOLD = 248;
-      let lastNonWhiteRow = height - 1;
-      for (let y = height - 1; y >= 0; y--) {
-        let rowHasContent = false;
-        const rowOffset = y * width * 4;
-        for (let x = 0; x < width; x += 2) {
-          const i = rowOffset + x * 4;
-          const a = imageData[i + 3];
-          if (
-            a > 10 &&
-            (imageData[i] < WHITE_THRESHOLD ||
-              imageData[i + 1] < WHITE_THRESHOLD ||
-              imageData[i + 2] < WHITE_THRESHOLD)
-          ) {
-            rowHasContent = true;
-            break;
-          }
+    const srcCtx = canvas.getContext("2d", { willReadFrequently: true });
+    const srcPixels = srcCtx
+      ? srcCtx.getImageData(0, 0, canvas.width, canvas.height).data
+      : null;
+    const WHITE_THRESHOLD = 248;
+
+    const isSourceRowBlank = (y: number): boolean => {
+      if (!srcPixels || y < 0 || y >= canvas.height) return true;
+      const rowOffset = y * canvas.width * 4;
+      for (let x = 0; x < canvas.width; x += 2) {
+        const i = rowOffset + x * 4;
+        if (
+          srcPixels[i + 3] > 10 &&
+          (srcPixels[i] < WHITE_THRESHOLD ||
+            srcPixels[i + 1] < WHITE_THRESHOLD ||
+            srcPixels[i + 2] < WHITE_THRESHOLD)
+        ) {
+          return false;
         }
-        if (rowHasContent) {
+      }
+      return true;
+    };
+
+    const findEffectiveContentHeight = (): number => {
+      if (!srcPixels) return canvas.height;
+      let lastNonWhiteRow = canvas.height - 1;
+      for (let y = canvas.height - 1; y >= 0; y--) {
+        if (!isSourceRowBlank(y)) {
           lastNonWhiteRow = y;
           break;
         }
       }
       // Sisakan margin napas bawah kecil (~24px pada scale 2) tanpa melebihi tinggi asli kanvas
-      return Math.min(height, lastNonWhiteRow + 24);
+      return Math.min(canvas.height, lastNonWhiteRow + 24);
     };
 
     const isSliceBlankWhite = (
@@ -1645,7 +1850,6 @@ export const generatePdfFromElement = async (
       height: number
     ): boolean => {
       const data = ctx.getImageData(0, 0, width, height).data;
-      const WHITE_THRESHOLD = 248;
       for (let y = 0; y < height; y += 2) {
         const rowOffset = y * width * 4;
         for (let x = 0; x < width; x += 2) {
@@ -1662,12 +1866,115 @@ export const generatePdfFromElement = async (
       return true;
     };
 
-    const effectiveCanvasHeight = findEffectiveContentHeight(canvas);
+    const effectiveCanvasHeight = findEffectiveContentHeight();
+
+    // Hitung daftar irisan halaman (startY, endY, topMarginMm) secara presisi agar:
+    // - Dokumen 1 halaman tetap presisi 1 halaman A4 penuh (footer tetap di bawah).
+    // - Dokumen > 1 halaman memiliki margin atas & bawah (14mm) yang nyaman di setiap halaman
+    //   dan tidak memotong baris tabel, paragraf, atau blok tanda tangan di tengah.
+    const computePageSlices = (pdfWidth: number, pdfHeight: number) => {
+      const fullPageHeightPx = Math.floor((canvas.width * pdfHeight) / pdfWidth);
+
+      // Single-page fit: jangan dipotong ke 2 halaman jika seluruh konten muat dalam 1 halaman A4
+      if (effectiveCanvasHeight <= fullPageHeightPx + 12) {
+        return [
+          {
+            srcY: 0,
+            sliceHeightPx: Math.min(canvas.height, fullPageHeightPx),
+            topMarginMm: 0,
+          },
+        ];
+      }
+
+      const PAGE_TOP_MARGIN_MM = 14;
+      const PAGE_BOTTOM_MARGIN_MM = 14;
+      const firstPageMaxPx = Math.floor(
+        (canvas.width * (pdfHeight - PAGE_BOTTOM_MARGIN_MM)) / pdfWidth
+      );
+      const nextPageMaxPx = Math.floor(
+        (canvas.width *
+          (pdfHeight - PAGE_TOP_MARGIN_MM - PAGE_BOTTOM_MARGIN_MM)) /
+          pdfWidth
+      );
+
+      const slices: Array<{
+        srcY: number;
+        sliceHeightPx: number;
+        topMarginMm: number;
+      }> = [];
+
+      let currentY = 0;
+      let pageIndex = 0;
+
+      while (currentY < effectiveCanvasHeight) {
+        const maxSlicePx = pageIndex === 0 ? firstPageMaxPx : nextPageMaxPx;
+        const topMarginMm = pageIndex === 0 ? 0 : PAGE_TOP_MARGIN_MM;
+
+        if (effectiveCanvasHeight - currentY <= maxSlicePx) {
+          const remaining = effectiveCanvasHeight - currentY;
+          if (pageIndex === 0 || remaining >= 12) {
+            slices.push({
+              srcY: currentY,
+              sliceHeightPx: remaining,
+              topMarginMm,
+            });
+          }
+          break;
+        }
+
+        const idealBreakY = currentY + maxSlicePx;
+        const minAllowedBreakY = currentY + Math.floor(maxSlicePx * 0.25);
+        let chosenBreakY = idealBreakY;
+
+        // 1. Cari blok DOM (baris tabel / paragraf / blok keep-together) yang terpotong oleh idealBreakY
+        let earliestCrossingTop = idealBreakY;
+        for (const block of atomicBlocksPx) {
+          const blockHeight = block.bottom - block.top;
+          if (blockHeight <= 0 || blockHeight > maxSlicePx * 0.9) continue;
+          if (block.top < idealBreakY && block.bottom > idealBreakY) {
+            if (block.top >= minAllowedBreakY && block.top < earliestCrossingTop) {
+              earliestCrossingTop = block.top;
+            }
+          }
+        }
+        if (earliestCrossingTop < idealBreakY) {
+          chosenBreakY = Math.max(minAllowedBreakY, earliestCrossingTop - 4);
+        }
+
+        // 2. Pastikan titik potong jatuh tepat pada baris piksel putih bersih (tidak membelah garis border/huruf)
+        if (!isSourceRowBlank(chosenBreakY)) {
+          const searchLimit = Math.max(minAllowedBreakY, chosenBreakY - 140);
+          for (let y = chosenBreakY; y >= searchLimit; y--) {
+            if (isSourceRowBlank(y)) {
+              chosenBreakY = y;
+              break;
+            }
+          }
+        }
+
+        const sliceHeightPx = Math.max(1, chosenBreakY - currentY);
+        slices.push({
+          srcY: currentY,
+          sliceHeightPx,
+          topMarginMm,
+        });
+
+        // Lewati baris kosong di awal halaman berikutnya agar konten mulai rapi tepat di margin atas
+        let nextY = chosenBreakY;
+        while (nextY < effectiveCanvasHeight && isSourceRowBlank(nextY)) {
+          nextY++;
+        }
+        currentY = nextY;
+        pageIndex++;
+      }
+
+      return slices;
+    };
 
     // Batas maksimal file PDF hasil generate: 2 MB (dengan margin aman 1.95 MB)
     const MAX_PDF_BYTES = Math.floor(1.95 * 1024 * 1024);
 
-    // Bangun PDF dengan memotong kanvas per halaman A4 & kompresi JPEG agar ukuran ringkas
+    // Bangun PDF dengan irisan halaman cerdas & kompresi JPEG agar ukuran ringkas
     const buildCompressedPdf = (scaleFactor: number, jpegQuality: number) => {
       const pdf = new jsPDFClass({
         orientation: "portrait",
@@ -1678,11 +1985,7 @@ export const generatePdfFromElement = async (
 
       const pdfWidth = pdf.internal.pageSize.getWidth();
       const pdfHeight = pdf.internal.pageSize.getHeight();
-      const pageHeightPx = Math.floor((canvas.width * pdfHeight) / pdfWidth);
-      const totalPages = Math.max(
-        1,
-        Math.ceil(effectiveCanvasHeight / pageHeightPx)
-      );
+      const pageSlices = computePageSlices(pdfWidth, pdfHeight);
 
       const pageCanvas = document.createElement("canvas");
       const pageCtx = pageCanvas.getContext("2d", { willReadFrequently: true });
@@ -1691,16 +1994,9 @@ export const generatePdfFromElement = async (
       }
 
       let renderedPages = 0;
-      for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
-        const srcY = pageIdx * pageHeightPx;
-        const sliceHeightPx = Math.min(
-          pageHeightPx,
-          effectiveCanvasHeight - srcY
-        );
-        // Abaikan sisa potongan terlalu tipis (< 12px) pada halaman lanjutan agar tidak memicu halaman kosong
-        if (sliceHeightPx <= 0 || (renderedPages > 0 && sliceHeightPx < 12)) {
-          break;
-        }
+      for (const slice of pageSlices) {
+        const { srcY, sliceHeightPx, topMarginMm } = slice;
+        if (sliceHeightPx <= 0) continue;
 
         const targetW = Math.max(1, Math.round(canvas.width * scaleFactor));
         const targetH = Math.max(1, Math.round(sliceHeightPx * scaleFactor));
@@ -1739,7 +2035,7 @@ export const generatePdfFromElement = async (
           pageImgData,
           "JPEG",
           0,
-          0,
+          topMarginMm,
           pdfWidth,
           renderHeightMm,
           undefined,
@@ -1763,25 +2059,54 @@ export const generatePdfFromElement = async (
       { scale: 0.38, quality: 0.32 },
     ];
 
-    let finalPdf: any = null;
+    let finalBlob: Blob | null = null;
     for (const preset of compressionPresets) {
       const candidatePdf = buildCompressedPdf(preset.scale, preset.quality);
       const pdfBlob: Blob = candidatePdf.output("blob");
-      finalPdf = candidatePdf;
+      finalBlob = pdfBlob;
       if (pdfBlob.size <= MAX_PDF_BYTES) {
         break;
       }
     }
 
-    finalPdf.save(`${filename}.pdf`);
+    return finalBlob;
   } catch (error: any) {
     console.error("Error generating PDF:", error);
     alert(`Terjadi kesalahan saat membuat file PDF: ${error?.message || error}`);
+    return null;
   } finally {
     if (document.body.contains(iframe)) {
       document.body.removeChild(iframe);
     }
   }
+};
+
+/**
+ * Generate and download PDF directly from a DOM Element.
+ */
+export const generatePdfFromElement = async (
+  elementId: string,
+  filename: string,
+  logoUrl: string = "/logo_company.png"
+) => {
+  const blob = await buildPdfBlobFromElement(elementId, logoUrl);
+  if (!blob) return;
+  saveAs(blob, `${filename}.pdf`);
+};
+
+/**
+ * Generate an in-memory PDF Blob URL for live inline preview on the same page
+ * without downloading a file. Remember to revoke the URL via URL.revokeObjectURL().
+ */
+export const generatePdfPreviewUrlFromElement = async (
+  elementId: string,
+  logoUrl: string = "/logo_company.png"
+): Promise<{ url: string; sizeKb: number } | null> => {
+  const blob = await buildPdfBlobFromElement(elementId, logoUrl);
+  if (!blob) return null;
+  const url = URL.createObjectURL(blob);
+  const sizeKb = Math.max(1, Math.round(blob.size / 1024));
+  return { url, sizeKb };
 };
 
 /**
@@ -2335,7 +2660,7 @@ export const buildBastStatementLetterPdfBlob = async (
       const logoUrl = meta?.logoUrl || "/logo_company.png";
       const logoB64 = await getBase64FromUrl(logoUrl);
       if (logoB64) {
-        pageDoc.addImage(logoB64, "PNG", marginX, 10, 24, 18, "dpp_bast_logo", "FAST");
+        pageDoc.addImage(logoB64, "PNG", marginX, 11, 36, 15.5, "dpp_bast_logo", "FAST");
       }
     } catch (e) {
       console.warn("Logo embedding skipped:", e);

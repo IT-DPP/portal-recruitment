@@ -113,25 +113,96 @@ export const MCU_CLINICS: McuClinic[] = [
 ];
 
 export const DEFAULT_MCU_CONTACT = {
-  picName: process.env.NEXT_PUBLIC_MCU_PIC_NAME || "Tim Rekrutmen DPP",
-  picJabatan: process.env.NEXT_PUBLIC_MCU_PIC_TITLE || "Recruitment Specialist",
-  picPhone: process.env.NEXT_PUBLIC_MCU_PIC_PHONE || "021-00000000",
+  picName: process.env.NEXT_PUBLIC_MCU_PIC_NAME || "Annisa Nur Cahya Rahmadani",
+  picJabatan: process.env.NEXT_PUBLIC_MCU_PIC_TITLE || "Recruitment Staff",
+  picPhone: process.env.NEXT_PUBLIC_MCU_PIC_PHONE || "0895-2305-7314",
   resultEmails: process.env.NEXT_PUBLIC_MCU_RESULT_EMAILS
     ? process.env.NEXT_PUBLIC_MCU_RESULT_EMAILS.split(",").map((e) => e.trim())
-    : ["recruitment@dpp.co.id"],
+    : [
+        "annisa.rahmadani@dpp.co.id",
+        "indrajid.k@dpp.co.id",
+        "RecruitmentTeam@dpp.co.id",
+        "m.hidayat@dpp.co.id",
+        "pretty.tm@dpp.co.id",
+        "deo.felix@dpp.co.id",
+      ],
   billing: {
     company: "PT. Dian Pandu Pratama",
-    up: "Finance & Accounting Department",
+    up: "M Irfan Dzul Izzudin/ irfandzul@dpp.co.id",
+    addressLine1:
+      "Jl. Jababeka Blok i Kawasan Industri Jababeka (Patria Pos 7) Desa Harja Mekar,",
+    addressLine2: "Kec. Cikarang Utara, Kab. Bekasi, Jawa Barat, 17530",
     address:
-      "Kawasan Industri Jababeka, Cikarang Utara, Kab. Bekasi, Jawa Barat",
+      "Jl. Jababeka Blok i Kawasan Industri Jababeka (Patria Pos 7) Desa Harja Mekar,\nKec. Cikarang Utara, Kab. Bekasi, Jawa Barat, 17530",
   },
   signee: {
-    name: process.env.NEXT_PUBLIC_MCU_SIGNEE_NAME || "Recruitment & Development Dept. Head",
+    name: process.env.NEXT_PUBLIC_MCU_SIGNEE_NAME || "Mursidi",
     title: "Recruitment & Development Dept. Head",
     city: "Cikarang",
   },
   footerText:
-    "PT Dian Pandu Pratama - Kawasan Industri Jababeka, Cikarang – Indonesia",
+    "Jl. Jababeka XII Blok I Kawasan Industri, Jababeka Cikarang 17530 – Indonesia",
 };
 
 export const MOCK_MCU_CANDIDATES: McuCandidateRow[] = [];
+
+/**
+ * Formats a clinic address into 3 clean rows:
+ * - Row 1: Street / building / RT-RW (e.g. "Jl. Jenderal Sudirman No. 34,")
+ * - Row 2: Kel / Kec, Kabupaten / Kota (e.g. "Klandasan Ilir, Balikpapan Kota,")
+ * - Row 3: Provinsi & Kode Pos (e.g. "Kalimantan Timur 76113")
+ *
+ * Preserves explicit multi-line input if newlines are already provided.
+ */
+export function formatClinicAddressLines(rawAddress?: string): string[] {
+  const cleaned = (rawAddress || "").trim();
+  if (!cleaned) return ["Alamat klinik belum ditentukan"];
+
+  if (cleaned.includes("\n")) {
+    const manualLines = cleaned
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (manualLines.length > 0) return manualLines;
+  }
+
+  const parts = cleaned
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  if (parts.length <= 1) return [cleaned];
+  if (parts.length === 2) return [`${parts[0]},`, parts[1]];
+
+  // Row 3: Province & postal code (merge trailing 5-digit postal code if separated by comma)
+  let row3: string;
+  let rest: string[];
+  if (/^\d{5}$/.test(parts[parts.length - 1]) && parts.length >= 4) {
+    row3 = `${parts[parts.length - 2]}, ${parts[parts.length - 1]}`;
+    rest = parts.slice(0, -2);
+  } else {
+    row3 = parts[parts.length - 1];
+    rest = parts.slice(0, -1);
+  }
+
+  if (rest.length <= 1) {
+    return [`${rest[0] || parts[0]},`, row3];
+  }
+
+  // Row 1: Street / building segments (keep consecutive street/kav/blok/RT/RW parts together)
+  const streetContinuationPattern =
+    /^(jl\.?|jalan|kav\.?|kavling|blok|rt\.?\s*\d|rw\.?\s*\d|lt\.?|lantai|tower|gedung|no\.?\s*\d)/i;
+
+  let streetEndIdx = 1;
+  while (
+    streetEndIdx < rest.length - 1 &&
+    streetContinuationPattern.test(rest[streetEndIdx])
+  ) {
+    streetEndIdx++;
+  }
+
+  const row1 = `${rest.slice(0, streetEndIdx).join(", ")},`;
+  const row2 = `${rest.slice(streetEndIdx).join(", ")},`;
+
+  return [row1, row2, row3];
+}
