@@ -311,6 +311,7 @@ export async function getGeoSourceDashboardData() {
         orderBy: { name: "asc" },
       }),
       prisma.jobOpening.findMany({
+        where: { deletedAt: null },
         select: {
           id: true,
           siteId: true,
@@ -320,6 +321,7 @@ export async function getGeoSourceDashboardData() {
         },
       }),
       prisma.application.findMany({
+        where: { deletedAt: null },
         select: {
           id: true,
           jobId: true,
@@ -381,7 +383,9 @@ export async function getGeoSourceDashboardData() {
       publishedDate: j.publishedDate
         ? j.publishedDate.toISOString()
         : j.createdAt.toISOString(),
-      tanggalMasuk: j.tanggalMasuk.toISOString(),
+      tanggalMasuk: j.tanggalMasuk
+        ? j.tanggalMasuk.toISOString()
+        : j.createdAt.toISOString(),
     }));
 
     const sites: DashboardSite[] = rawSites.map((s) => ({

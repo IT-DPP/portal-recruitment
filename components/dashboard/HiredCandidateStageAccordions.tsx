@@ -23,6 +23,7 @@ import MultipleDocumentStoreWidget, { StoredDocument } from "./MultipleDocumentS
 interface HiredCandidateStageAccordionsProps {
   application: any;
   currentStageId?: string;
+  requiresBnsp?: boolean;
   // Stage 1: BNSP
   bnspData: {
     skema?: string;
@@ -106,6 +107,7 @@ interface HiredCandidateStageAccordionsProps {
 export default function HiredCandidateStageAccordions({
   application,
   currentStageId,
+  requiresBnsp = false,
   bnspData,
   hrInterviewData,
   psikotesData,
@@ -270,7 +272,9 @@ export default function HiredCandidateStageAccordions({
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                CV Screening & Validasi Sertifikat BNSP
+                {requiresBnsp
+                  ? "CV Screening & Validasi Sertifikat BNSP"
+                  : "CV Screening & Verifikasi Administrasi"}
               </h4>
               <p className="text-[11px] text-slate-500">Tahap Administrasi & Kelayakan Dokumen</p>
             </div>
@@ -284,25 +288,33 @@ export default function HiredCandidateStageAccordions({
         </button>
 
         {openStages.stage_1 && (
-          <div className="p-5 border-t border-slate-100 bg-slate-50/40 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-            <div>
-              <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Skema Sertifikasi</p>
-              <p className="font-semibold text-slate-900 mt-0.5">{bnspData.skema || "-"}</p>
-            </div>
-            <div>
-              <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Nomor Sertifikat</p>
-              <p className="font-semibold font-mono text-slate-900 mt-0.5">{bnspData.certNumber || "-"}</p>
-            </div>
-            <div>
-              <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Masa Berlaku</p>
-              <p className="font-semibold text-slate-900 mt-0.5">
-                {bnspData.issueDate || "-"} s/d {bnspData.expiryDate || "-"}
+          <div className="p-5 border-t border-slate-100 bg-slate-50/40 text-xs">
+            {!requiresBnsp && !bnspData.certNumber && !bnspData.skema && !bnspData.file ? (
+              <p className="text-slate-600">
+                Sertifikasi BNSP tidak diwajibkan untuk lowongan ini. Kandidat telah lulus tahap <strong>CV Screening &amp; Administrasi</strong>.
               </p>
-            </div>
-            <div>
-              <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Berkas Bukti Validasi BNSP</p>
-              {renderFileActionButtons(bnspData.file, "Bukti BNSP")}
-            </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Skema Sertifikasi</p>
+                  <p className="font-semibold text-slate-900 mt-0.5">{bnspData.skema || "-"}</p>
+                </div>
+                <div>
+                  <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Nomor Sertifikat</p>
+                  <p className="font-semibold font-mono text-slate-900 mt-0.5">{bnspData.certNumber || "-"}</p>
+                </div>
+                <div>
+                  <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Masa Berlaku</p>
+                  <p className="font-semibold text-slate-900 mt-0.5">
+                    {bnspData.issueDate || "-"} s/d {bnspData.expiryDate || "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Berkas Bukti Validasi BNSP</p>
+                  {renderFileActionButtons(bnspData.file, "Bukti BNSP")}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

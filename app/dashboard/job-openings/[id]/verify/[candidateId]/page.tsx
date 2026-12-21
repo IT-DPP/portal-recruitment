@@ -709,6 +709,7 @@ export default function AdvancedDocumentVerificationPage({
     (application.status === "HIRED" && !application.currentStageId
       ? "Hired (Active Employee)"
       : application.currentStageId || "");
+  const jobRequiresBnsp = Boolean(job?.requiresBnsp);
   const isJobClosed =
     (job?.status || job?.globalStatus || "").toUpperCase() === "CLOSED";
   const isArchived =
@@ -1207,11 +1208,32 @@ export default function AdvancedDocumentVerificationPage({
   };
 
   const handleApproveNextStage = async () => {
-    if (isAdministration && !isApproved) {
-      window.alert(
-        "Anda harus menandai validasi sertifikat BNSP sebagai 'Approved' sebelum melanjutkan ke tahap berikutnya.",
-      );
-      return;
+    if (isAdministration) {
+      if (jobRequiresBnsp) {
+        if (
+          !skema ||
+          !issueDate ||
+          !expiryDate ||
+          !certNumber.trim() ||
+          !bnspFile
+        ) {
+          window.alert(
+            "Lowongan ini mewajibkan Sertifikat BNSP. Harap lengkapi Skema Sertifikasi, Tanggal Keluar/Habis, Nomor Sertifikat, dan unggah Bukti Validasi BNSP terlebih dahulu.",
+          );
+          return;
+        }
+        if (!isApproved) {
+          window.alert(
+            "Anda harus menandai validasi sertifikat BNSP sebagai 'Approved' sebelum melanjutkan ke tahap berikutnya.",
+          );
+          return;
+        }
+      } else if (!isApproved) {
+        window.alert(
+          "Anda harus menyetujui hasil CV Screening (klik 'Setujui Lolos CV Screening') sebelum melanjutkan ke tahap berikutnya.",
+        );
+        return;
+      }
     }
 
     if (isHrInterview) {
@@ -2257,6 +2279,7 @@ export default function AdvancedDocumentVerificationPage({
             <HiredCandidateStageAccordions
               application={application}
               currentStageId={application.currentStageId}
+              requiresBnsp={jobRequiresBnsp}
               bnspData={{
                 skema,
                 certNumber,
@@ -2404,10 +2427,39 @@ export default function AdvancedDocumentVerificationPage({
           ) : isAdministration ? (
             <div className="bg-white rounded-2xl shadow-sm border border-table-border p-6 flex-1">
               <h3 className="text-lg font-bold text-black flex items-center gap-2 mb-6">
-                <CheckCircle className="w-5 h-5 text-blue-600" /> 1. Sertifikat
-                BNSP Validation
+                <CheckCircle className="w-5 h-5 text-blue-600" />{" "}
+                {jobRequiresBnsp
+                  ? "1. Sertifikat BNSP Validation"
+                  : "1. CV Screening & Verifikasi Administrasi"}
               </h3>
 
+              {!jobRequiresBnsp ? (
+                <div className="space-y-5">
+                  <div className="p-4 rounded-xl bg-blue-50/80 border border-blue-200 text-xs text-blue-900 leading-relaxed">
+                    <p className="font-bold text-sm text-blue-950 mb-1">
+                      Sertifikasi BNSP Tidak Diwajibkan untuk Lowongan Ini
+                    </p>
+                    <p>
+                      Lowongan ini dibuat tanpa mewajibkan Sertifikat BNSP. Silakan tinjau kelengkapan dokumen administrasi kandidat (KTP, CV, Ijazah, KK, Pas Foto) pada panel <strong>Document Preview</strong> di sebelah kanan, kemudian klik tombol di bawah untuk menyetujui kandidat lolos tahap CV Screening.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleApprove}
+                    className={`w-full py-3.5 rounded-xl text-sm font-bold flex justify-center items-center gap-2 transition-colors border ${
+                      isApproved
+                        ? "bg-green-50 text-green-700 border-green-200"
+                        : "bg-surface-container-low text-on-surface-variant border-outline-variant hover:bg-surface-container"
+                    }`}
+                  >
+                    {isApproved && <CheckCircle className="w-5 h-5" />}
+                    {isApproved
+                      ? "CV Screening Lolos (Approved)"
+                      : "Setujui Lolos CV Screening"}
+                  </button>
+                </div>
+              ) : (
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-8">
                 {/* Upload Bukti File Validasi BNSP */}
                 <div className="space-y-4">
@@ -2560,6 +2612,7 @@ export default function AdvancedDocumentVerificationPage({
                   </button>
                 </div>
               </div>
+              )}
             </div>
           ) : isHrInterview ? (
             <div className="bg-white rounded-2xl shadow-sm border border-table-border p-6 flex-1">

@@ -20,18 +20,24 @@ export default function RegionalDistributionChart({ data }: Props) {
         <span className="text-[11px] font-medium text-slate-500">Top 10 Provinsi</span>
       </div>
       <div className="flex-1 w-full min-h-[220px]">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-            <XAxis type="number" />
-            <YAxis dataKey="province" type="category" width={100} tick={{ fontSize: 11 }} />
-            <Tooltip 
-              cursor={{fill: 'transparent'}}
-              contentStyle={{ borderRadius: '6px', border: '1px solid #e5e7eb', fontSize: '12px' }}
-            />
-            <Bar dataKey="count" fill="#D9232A" radius={[0, 4, 4, 0]} name="Kandidat" />
-          </BarChart>
-        </ResponsiveContainer>
+        {!data || data.length === 0 ? (
+          <div className="w-full h-full min-h-[220px] flex items-center justify-center text-xs text-slate-400">
+            Belum ada data sebaran provinsi kandidat.
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
+              <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+              <XAxis type="number" />
+              <YAxis dataKey="province" type="category" width={100} tick={{ fontSize: 11 }} />
+              <Tooltip 
+                cursor={{fill: 'transparent'}}
+                contentStyle={{ borderRadius: '6px', border: '1px solid #e5e7eb', fontSize: '12px' }}
+              />
+              <Bar dataKey="count" fill="#D9232A" radius={[0, 4, 4, 0]} name="Kandidat" />
+            </BarChart>
+          </ResponsiveContainer>
+        )}
       </div>
     </div>
   );

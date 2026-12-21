@@ -19,7 +19,7 @@ const ROUTE_LABELS: Record<string, string> = {
   pipeline: "Pipeline Rekrutmen",
   "job-openings": "Lowongan Kerja",
   create: "Tambah Lowongan",
-  edit: "Edit Lowongan",
+  edit: "Update Data",
   verify: "Verifikasi Pelamar",
   "talent-pool": "Talent Pool",
   add: "Tambah Kandidat",
@@ -75,16 +75,18 @@ export default function Header({ onToggleMobile }: HeaderProps) {
   };
 
   // Segments that do not have a standalone route and must not be clickable in breadcrumbs
-  const NON_ROUTABLE_SEGMENTS = new Set(["verify"]);
+  const NON_ROUTABLE_SEGMENTS = new Set(["verify", "settings"]);
 
   // Generate dynamic breadcrumb items from current pathname
   const segments = pathname.split('/').filter(Boolean);
   const breadcrumbs = segments.map((seg, idx) => {
     const href = '/' + segments.slice(0, idx + 1).join('/');
+    const prevSeg = idx > 0 ? segments[idx - 1] : "";
+    const isTalentPoolDetailSegment = prevSeg === "talent-pool" && seg !== "add";
     return {
       label: getBreadcrumbLabel(seg),
       href,
-      isDisabled: NON_ROUTABLE_SEGMENTS.has(seg),
+      isDisabled: NON_ROUTABLE_SEGMENTS.has(seg) || isTalentPoolDetailSegment,
     };
   });
 

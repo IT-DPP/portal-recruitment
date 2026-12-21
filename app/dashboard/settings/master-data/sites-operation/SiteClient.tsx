@@ -181,8 +181,8 @@ export default function SiteClient({ initialData, customers, provinces, cities, 
 
         {isModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-              <div className="px-6 py-4 border-b border-table-border flex justify-between items-center bg-surface-container-lowest">
+            <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+              <div className="px-6 py-4 border-b border-table-border flex justify-between items-center bg-surface-container-lowest shrink-0">
                 <h3 className="font-bold text-lg text-primary">
                   {isEditing ? "Edit Site" : "Add New Site"}
                 </h3>
@@ -194,7 +194,7 @@ export default function SiteClient({ initialData, customers, provinces, cities, 
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <div className="p-6 space-y-4 grid grid-cols-2 gap-4">
+              <div className="p-6 grid grid-cols-2 gap-4 overflow-y-auto flex-1 min-h-0">
                 <div className="col-span-2 md:col-span-1">
                   <label className="block text-xs font-semibold text-on-surface mb-1">Customer <span className="text-status-error">*</span></label>
                   <SearchableSelect
@@ -363,7 +363,7 @@ export default function SiteClient({ initialData, customers, provinces, cities, 
                   </div>
                 )}
               </div>
-              <div className="px-6 py-4 bg-surface-container-lowest border-t border-table-border flex justify-end gap-2">
+              <div className="px-6 py-4 bg-surface-container-lowest border-t border-table-border flex justify-end gap-2 shrink-0">
                 <button
                   onClick={() => setIsModalOpen(false)}
                   disabled={isPending}

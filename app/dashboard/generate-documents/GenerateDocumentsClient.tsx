@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   generateOfferingLetterDocx,
   generatePdfFromElement,
+  generatePdfPreviewUrlFromElement,
   printDocument,
   generateMcuDocx,
   generateMcuBatchDocx,
@@ -186,6 +187,39 @@ export default function GenerateDocumentsClient({
 
   // Document generation export states
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
+  const [pdfPreviewState, setPdfPreviewState] = useState<{
+    docType: "offering" | "mcu";
+    url: string;
+    sizeKb: number;
+    generatedAt: string;
+  } | null>(null);
+  const pdfPreviewRef = useRef<HTMLDivElement | null>(null);
+  const pdfPreviewUrlRef = useRef<string | null>(null);
+
+  const handleClosePdfPreview = () => {
+    if (pdfPreviewUrlRef.current) {
+      URL.revokeObjectURL(pdfPreviewUrlRef.current);
+      pdfPreviewUrlRef.current = null;
+    }
+    setPdfPreviewState(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (pdfPreviewUrlRef.current) {
+        URL.revokeObjectURL(pdfPreviewUrlRef.current);
+        pdfPreviewUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (pdfPreviewState && pdfPreviewState.docType !== documentType) {
+      handleClosePdfPreview();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentType]);
   const [logoBase64, setLogoBase64] = useState<string>("/logo_company.png");
 
   // -------------------------------------------------------------------------
@@ -447,9 +481,8 @@ export default function GenerateDocumentsClient({
     return eligibleJobs.map((job) => ({
       value: job.id,
       label: `${job.noRegistrasi || "LOWONGAN"} - ${job.posisi}`,
-      subLabel: `${job.customerName || "Customer"} • Site: ${job.location || "-"}${
-        job.noB1 && job.noB1 !== "-" ? ` • No B1: ${job.noB1}` : ""
-      }`,
+      subLabel: `${job.customerName || "Customer"} • Site: ${job.location || "-"}${job.noB1 && job.noB1 !== "-" ? ` • No B1: ${job.noB1}` : ""
+        }`,
       badge: job.customerName || undefined,
       badgeColor: "blue" as const,
     }));
@@ -492,6 +525,29 @@ export default function GenerateDocumentsClient({
     return selectedJob.site?.name || selectedJob.location || "";
   }, [selectedJob]);
 
+  // Fixed BPJS values for employee OL type
+  const bpjsPerusahaan = useMemo(
+    () => [
+      { label: "BPJS Ketenagakerjaan / JHT", value: "3,7%" },
+      { label: "BPJS Ketenagakerjaan / JKK", value: "0,89%" },
+      { label: "BPJS Ketenagakerjaan / JKM", value: "0,3%" },
+      { label: "BPJS Ketenagakerjaan / JP", value: "2%" },
+      { label: "BPJS Kesehatan", value: "4%" },
+    ],
+    [],
+  );
+
+  const bpjsKaryawan = useMemo(
+    () => [
+      { label: "BPJS Ketenagakerjaan / JHT", value: "2%" },
+      { label: "BPJS Ketenagakerjaan / JP", value: "1%" },
+      { label: "BPJS Kesehatan", value: "1%" },
+      { label: "PPH21", value: "" },
+      { label: "Potongan koperasi karyawan", value: "" },
+    ],
+    [],
+  );
+
   // Offering Letter form data assembled
   const olFormData = useMemo((): OfferingLetterDataV2 | null => {
     if (!selectedJob || !selectedCandidateProfile) return null;
@@ -508,6 +564,8 @@ export default function GenerateDocumentsClient({
       tanggungJawab: tanggungJawab.filter((t) => t.trim() !== ""),
       hak: hak.filter((h) => h.trim() !== ""),
       benefit: benefit.filter((b) => b.trim() !== ""),
+      bpjsPerusahaan,
+      bpjsKaryawan,
     };
   }, [
     olType,
@@ -523,24 +581,9 @@ export default function GenerateDocumentsClient({
     tanggungJawab,
     hak,
     benefit,
+    bpjsPerusahaan,
+    bpjsKaryawan,
   ]);
-
-  // Fixed BPJS values for employee OL type
-  const bpjsPerusahaan = [
-    { label: "BPJS Ketenagakerjaan / JHT", value: "3,7%" },
-    { label: "BPJS Ketenagakerjaan / JKK", value: "0,89%" },
-    { label: "BPJS Ketenagakerjaan / JKM", value: "0,3%" },
-    { label: "BPJS Ketenagakerjaan / JP", value: "2%" },
-    { label: "BPJS Kesehatan", value: "4%" },
-  ];
-
-  const bpjsKaryawan = [
-    { label: "BPJS Ketenagakerjaan / JHT", value: "2%" },
-    { label: "BPJS Ketenagakerjaan / JP", value: "1%" },
-    { label: "BPJS Kesehatan", value: "1%" },
-    { label: "PPH21", value: "" },
-    { label: "Potongan koperasi karyawan", value: "" },
-  ];
 
   // -------------------------------------------------------------------------
   // BAST LOGIC
@@ -614,7 +657,7 @@ export default function GenerateDocumentsClient({
                 ? JSON.parse(app.stageData)
                 : app.stageData;
             if (sd.bast) initialData = sd.bast;
-          } catch (e) {}
+          } catch (e) { }
         }
         newInputs[app.id] = {
           status: initialData.status || "LOKAL",
@@ -789,7 +832,7 @@ export default function GenerateDocumentsClient({
       console.error("Error generating Surat Pernyataan BAST PDF:", err);
       alert(
         "Terjadi kesalahan saat memproses Surat Pernyataan BAST PDF: " +
-          (err?.message || err),
+        (err?.message || err),
       );
     } finally {
       setIsGeneratingStatementPdf(false);
@@ -1132,6 +1175,41 @@ export default function GenerateDocumentsClient({
     setIsDownloading(false);
   };
 
+  const handlePreviewOfferingPdf = async () => {
+    if (!olFormData) {
+      alert("Harap lengkapi Nomor Surat, Lowongan, dan Kandidat.");
+      return;
+    }
+    setIsGeneratingPreview(true);
+    const result = await generatePdfPreviewUrlFromElement(
+      "offering-pdf-template",
+      "/logo_company.png",
+    );
+    setIsGeneratingPreview(false);
+    if (!result) return;
+
+    if (pdfPreviewUrlRef.current) {
+      URL.revokeObjectURL(pdfPreviewUrlRef.current);
+    }
+    pdfPreviewUrlRef.current = result.url;
+    setPdfPreviewState({
+      docType: "offering",
+      url: result.url,
+      sizeKb: result.sizeKb,
+      generatedAt: new Date().toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }),
+    });
+    setTimeout(() => {
+      pdfPreviewRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }, 100);
+  };
+
   const handleDownloadMcuDocx = async () => {
     if (!mcuNomorSurat) {
       alert("Harap isi Nomor Surat terlebih dahulu.");
@@ -1189,6 +1267,45 @@ export default function GenerateDocumentsClient({
     setIsDownloading(false);
   };
 
+  const handlePreviewMcuPdf = async () => {
+    if (!mcuNomorSurat) {
+      alert("Harap isi Nomor Surat terlebih dahulu.");
+      return;
+    }
+    if (selectedMcuCandidatesList.length === 0) {
+      alert("Pilih minimal satu kandidat yang sudah mencapai tahap MCU.");
+      return;
+    }
+    setIsGeneratingPreview(true);
+    const result = await generatePdfPreviewUrlFromElement(
+      "mcu-pdf-template",
+      "/logo_company.png",
+    );
+    setIsGeneratingPreview(false);
+    if (!result) return;
+
+    if (pdfPreviewUrlRef.current) {
+      URL.revokeObjectURL(pdfPreviewUrlRef.current);
+    }
+    pdfPreviewUrlRef.current = result.url;
+    setPdfPreviewState({
+      docType: "mcu",
+      url: result.url,
+      sizeKb: result.sizeKb,
+      generatedAt: new Date().toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }),
+    });
+    setTimeout(() => {
+      pdfPreviewRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }, 100);
+  };
+
   // Current formatted date
   const formattedDate = new Date().toLocaleDateString("id-ID", {
     day: "numeric",
@@ -1239,11 +1356,10 @@ export default function GenerateDocumentsClient({
         {/* Feedback Alert */}
         {feedbackMsg && (
           <div
-            className={`p-4 rounded-xl border flex items-center justify-between text-sm transition-all animate-fadeIn ${
-              feedbackMsg.type === "success"
+            className={`p-4 rounded-xl border flex items-center justify-between text-sm transition-all animate-fadeIn ${feedbackMsg.type === "success"
                 ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                 : "bg-red-50 text-red-800 border-red-200"
-            }`}
+              }`}
           >
             <div className="flex items-center gap-2">
               {feedbackMsg.type === "success" ? (
@@ -1266,11 +1382,10 @@ export default function GenerateDocumentsClient({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button
             onClick={() => setDocumentType("offering")}
-            className={`flex items-center justify-center gap-2.5 p-3.5 rounded-xl border font-semibold text-sm transition-all cursor-pointer ${
-              documentType === "offering"
+            className={`flex items-center justify-center gap-2.5 p-3.5 rounded-xl border font-semibold text-sm transition-all cursor-pointer ${documentType === "offering"
                 ? "bg-primary text-white border-primary shadow-sm"
                 : "bg-surface text-on-surface border-table-border hover:bg-surface-container-low"
-            }`}
+              }`}
           >
             <FileText className="w-4 h-4" />
             <span>Offering Letter</span>
@@ -1278,11 +1393,10 @@ export default function GenerateDocumentsClient({
 
           <button
             onClick={() => setDocumentType("bast")}
-            className={`flex items-center justify-center gap-2.5 p-3.5 rounded-xl border font-semibold text-sm transition-all cursor-pointer ${
-              documentType === "bast"
+            className={`flex items-center justify-center gap-2.5 p-3.5 rounded-xl border font-semibold text-sm transition-all cursor-pointer ${documentType === "bast"
                 ? "bg-primary text-white border-primary shadow-sm"
                 : "bg-surface text-on-surface border-table-border hover:bg-surface-container-low"
-            }`}
+              }`}
           >
             <FileSpreadsheet className="w-4 h-4" />
             <span>BAST Serah Terima (Excel)</span>
@@ -1290,11 +1404,10 @@ export default function GenerateDocumentsClient({
 
           <button
             onClick={() => setDocumentType("mcu")}
-            className={`flex items-center justify-center gap-2.5 p-3.5 rounded-xl border font-semibold text-sm transition-all cursor-pointer ${
-              documentType === "mcu"
+            className={`flex items-center justify-center gap-2.5 p-3.5 rounded-xl border font-semibold text-sm transition-all cursor-pointer ${documentType === "mcu"
                 ? "bg-primary text-white border-primary shadow-sm"
                 : "bg-surface text-on-surface border-table-border hover:bg-surface-container-low"
-            }`}
+              }`}
           >
             <HeartPulse className="w-4 h-4" />
             <span>Surat Pengantar MCU</span>
@@ -1346,11 +1459,10 @@ export default function GenerateDocumentsClient({
                   <button
                     type="button"
                     onClick={() => handleSelectOlType("employee")}
-                    className={`flex-1 p-3 rounded-xl border-2 text-sm font-semibold transition-all cursor-pointer ${
-                      olType === "employee"
+                    className={`flex-1 p-3 rounded-xl border-2 text-sm font-semibold transition-all cursor-pointer ${olType === "employee"
                         ? "border-primary bg-primary/5 text-primary"
                         : "border-table-border bg-surface text-on-surface-variant hover:border-primary/30"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-center gap-2">
                       <div
@@ -1362,11 +1474,10 @@ export default function GenerateDocumentsClient({
                   <button
                     type="button"
                     onClick={() => handleSelectOlType("internship")}
-                    className={`flex-1 p-3 rounded-xl border-2 text-sm font-semibold transition-all cursor-pointer ${
-                      olType === "internship"
+                    className={`flex-1 p-3 rounded-xl border-2 text-sm font-semibold transition-all cursor-pointer ${olType === "internship"
                         ? "border-primary bg-primary/5 text-primary"
                         : "border-table-border bg-surface text-on-surface-variant hover:border-primary/30"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-center gap-2">
                       <div
@@ -1647,6 +1758,33 @@ export default function GenerateDocumentsClient({
               <div className="pt-4 border-t border-table-border flex flex-wrap justify-end gap-3">
                 <button
                   type="button"
+                  onClick={handlePreviewOfferingPdf}
+                  disabled={
+                    !selectedJob ||
+                    !selectedCandidateProfile ||
+                    isGeneratingPreview ||
+                    isDownloading
+                  }
+                  className="px-5 py-2.5 bg-surface border border-primary/40 hover:bg-primary/5 text-primary rounded-md font-semibold text-sm transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-40"
+                >
+                  {isGeneratingPreview && documentType === "offering" ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Menyiapkan Preview...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-4 h-4" />
+                      <span>
+                        {pdfPreviewState?.docType === "offering"
+                          ? "Refresh Preview PDF"
+                          : "Preview PDF"}
+                      </span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={handleDownloadOfferingPdf}
                   disabled={
                     !selectedJob || !selectedCandidateProfile || isDownloading
@@ -1668,6 +1806,64 @@ export default function GenerateDocumentsClient({
                   <span>Download DOCX (Word)</span>
                 </button>
               </div>
+
+              {/* Inline Real PDF Preview Panel for Offering Letter */}
+              {pdfPreviewState?.docType === "offering" && (
+                <div
+                  ref={pdfPreviewRef}
+                  className="mt-4 rounded-xl border border-table-border bg-surface-container-lowest overflow-hidden shadow-sm"
+                >
+                  <div className="px-4 py-3 bg-surface-container-low border-b border-table-border flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-red-600" />
+                      <span className="text-sm font-semibold text-on-surface">
+                        Preview Hasil PDF — Offering Letter
+                      </span>
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        {pdfPreviewState.sizeKb} KB · Diperbarui{" "}
+                        {pdfPreviewState.generatedAt}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handlePreviewOfferingPdf}
+                        disabled={isGeneratingPreview}
+                        className="px-3 py-1.5 text-xs font-semibold rounded-md border border-table-border bg-surface hover:bg-surface-container text-on-surface flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${isGeneratingPreview ? "animate-spin" : ""
+                            }`}
+                        />
+                        <span>Refresh</span>
+                      </button>
+                      <a
+                        href={pdfPreviewState.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 text-xs font-semibold rounded-md border border-table-border bg-surface hover:bg-surface-container text-on-surface flex items-center gap-1.5"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Tab Baru</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={handleClosePdfPreview}
+                        className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded-md cursor-pointer"
+                        title="Tutup Preview"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <iframe
+                    key={pdfPreviewState.url}
+                    src={pdfPreviewState.url}
+                    title="Preview Hasil PDF Offering Letter"
+                    className="w-full h-[860px] bg-neutral-100 border-0 block"
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -1770,11 +1966,10 @@ export default function GenerateDocumentsClient({
                             type="button"
                             key={site.id}
                             onClick={() => handleToggleArea(site.id)}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                              isChecked
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${isChecked
                                 ? "bg-primary text-white border-primary"
                                 : "bg-surface-container hover:bg-surface-container-high text-on-surface border-table-border"
-                            }`}
+                              }`}
                           >
                             <span>{site.name}</span>
                           </button>
@@ -1836,8 +2031,8 @@ export default function GenerateDocumentsClient({
                           <span className="text-[11px] text-on-surface-variant font-mono">
                             {job.tanggalMasuk
                               ? new Date(job.tanggalMasuk).toLocaleDateString(
-                                  "id-ID",
-                                )
+                                "id-ID",
+                              )
                               : "-"}
                           </span>
                         </label>
@@ -1884,7 +2079,7 @@ export default function GenerateDocumentsClient({
                               type="checkbox"
                               checked={
                                 bastSelectedApps.length ===
-                                  filteredBastCandidates.length &&
+                                filteredBastCandidates.length &&
                                 filteredBastCandidates.length > 0
                               }
                               onChange={handleToggleSelectAllCandidates}
@@ -1947,11 +2142,10 @@ export default function GenerateDocumentsClient({
                             return (
                               <tr
                                 key={app.id}
-                                className={`hover:bg-surface-container-low/60 transition-colors ${
-                                  isSelected
+                                className={`hover:bg-surface-container-low/60 transition-colors ${isSelected
                                     ? "bg-primary/5"
                                     : "bg-surface-container-lowest"
-                                }`}
+                                  }`}
                               >
                                 <td className="px-3 py-2.5">
                                   <input
@@ -1994,11 +2188,10 @@ export default function GenerateDocumentsClient({
                                 <td className="px-3 py-2.5 whitespace-nowrap text-center">
                                   {docStatus.hasValidation ? (
                                     <span
-                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                                        docStatus.isApproved
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${docStatus.isApproved
                                           ? "bg-blue-50 text-blue-700 border-blue-200"
                                           : "bg-amber-50 text-amber-700 border-amber-200"
-                                      }`}
+                                        }`}
                                     >
                                       <CheckCircle2 className="w-3 h-3" />
                                       {docStatus.isApproved
@@ -2541,9 +2734,8 @@ export default function GenerateDocumentsClient({
                             return (
                               <tr
                                 key={cand.id}
-                                className={`transition-colors hover:bg-surface-container-low/60 ${
-                                  isSelected ? "bg-primary/5" : ""
-                                }`}
+                                className={`transition-colors hover:bg-surface-container-low/60 ${isSelected ? "bg-primary/5" : ""
+                                  }`}
                               >
                                 <td className="p-3 text-center">
                                   <input
@@ -2663,6 +2855,33 @@ export default function GenerateDocumentsClient({
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
+                    onClick={handlePreviewMcuPdf}
+                    disabled={
+                      selectedMcuCandidatesList.length === 0 ||
+                      isGeneratingPreview ||
+                      isDownloading
+                    }
+                    className="px-5 py-2.5 bg-surface border border-primary/40 hover:bg-primary/5 text-primary rounded-md font-semibold text-sm transition-colors shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-40"
+                  >
+                    {isGeneratingPreview && documentType === "mcu" ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Menyiapkan Preview...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-4 h-4" />
+                        <span>
+                          {pdfPreviewState?.docType === "mcu"
+                            ? "Refresh Preview PDF"
+                            : "Preview PDF"}
+                        </span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleDownloadMcuPdf}
                     disabled={
                       selectedMcuCandidatesList.length === 0 || isDownloading
@@ -2693,6 +2912,64 @@ export default function GenerateDocumentsClient({
                   </button>
                 </div>
               </div>
+
+              {/* Inline Real PDF Preview Panel for MCU */}
+              {pdfPreviewState?.docType === "mcu" && (
+                <div
+                  ref={pdfPreviewRef}
+                  className="mt-4 rounded-xl border border-table-border bg-surface-container-lowest overflow-hidden shadow-sm"
+                >
+                  <div className="px-4 py-3 bg-surface-container-low border-b border-table-border flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-red-600" />
+                      <span className="text-sm font-semibold text-on-surface">
+                        Preview Hasil PDF — Surat Pengantar MCU
+                      </span>
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        {pdfPreviewState.sizeKb} KB · Diperbarui{" "}
+                        {pdfPreviewState.generatedAt}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handlePreviewMcuPdf}
+                        disabled={isGeneratingPreview}
+                        className="px-3 py-1.5 text-xs font-semibold rounded-md border border-table-border bg-surface hover:bg-surface-container text-on-surface flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${isGeneratingPreview ? "animate-spin" : ""
+                            }`}
+                        />
+                        <span>Refresh</span>
+                      </button>
+                      <a
+                        href={pdfPreviewState.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 text-xs font-semibold rounded-md border border-table-border bg-surface hover:bg-surface-container text-on-surface flex items-center gap-1.5"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Tab Baru</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={handleClosePdfPreview}
+                        className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded-md cursor-pointer"
+                        title="Tutup Preview"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <iframe
+                    key={pdfPreviewState.url}
+                    src={pdfPreviewState.url}
+                    title="Preview Hasil PDF Surat Pengantar MCU"
+                    className="w-full h-[860px] bg-neutral-100 border-0 block"
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -2717,394 +2994,564 @@ export default function GenerateDocumentsClient({
           id="offering-pdf-template"
           style={{
             width: "794px",
+            minHeight: "1118px",
             backgroundColor: "#ffffff",
-            padding: "24px 44px 32px 44px",
+            padding: "28px 46px 24px 46px",
             fontFamily: "'Times New Roman', Times, serif",
             color: "#000000",
             fontSize: "13px",
-            lineHeight: "1.5",
+            lineHeight: "1.45",
+            boxSizing: "border-box",
+            position: "relative",
           }}
         >
-          {/* Header with Logo (Top Right) */}
+          {/* Subtle Corporate Watermark */}
+          <div
+            style={{
+              position: "absolute",
+              top: "42%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+              opacity: 0.035,
+              pointerEvents: "none",
+              textAlign: "center",
+              zIndex: 0,
+            }}
+          >
+            <img
+              src={logoBase64 || "/logo_company.png"}
+              alt=""
+              style={{
+                width: "300px",
+                height: "129px",
+                margin: "0 auto",
+                display: "block",
+                objectFit: "contain",
+              }}
+            />
+          </div>
+
+          {/* Outer A4 Table Layout guarantees Footer stays pinned at true bottom-right in Browser & html2canvas */}
           <table
             style={{
+              position: "relative",
+              zIndex: 1,
               width: "100%",
-              marginBottom: "8px",
+              height: "1066px",
               borderCollapse: "collapse",
             }}
           >
             <tbody>
               <tr>
-                <td style={{ textAlign: "right", padding: 0 }}>
-                  <div style={{ display: "inline-block", textAlign: "center" }}>
-                    <img
-                      src={logoBase64 || "/logo_company.png"}
-                      alt="Logo PT Dian Pandu Pratama"
-                      style={{
-                        width: "56px",
-                        height: "45px",
-                        margin: "0 auto 2px auto",
-                        display: "block",
-                        objectFit: "contain",
-                      }}
-                    />
-                    <p
-                      style={{
-                        fontSize: "11px",
-                        fontWeight: "bold",
-                        textTransform: "lowercase",
-                        letterSpacing: "0.5px",
-                        margin: 0,
-                        color: "#111",
-                      }}
-                    >
-                      dian pandu pratama
-                    </p>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                <td style={{ verticalAlign: "top", padding: 0 }}>
+                  {/* Header: No. & Perihal sejajar dengan Logo Company (Top Right) */}
+                  <table
+                    style={{
+                      width: "100%",
+                      marginBottom: "10px",
+                      borderCollapse: "collapse",
+                    }}
+                  >
+                    <tbody>
+                      <tr>
+                        <td style={{ verticalAlign: "middle", padding: 0 }}>
+                          <table style={{ borderCollapse: "collapse", fontSize: "13px" }}>
+                            <tbody>
+                              <tr>
+                                <td
+                                  style={{
+                                    width: "70px",
+                                    padding: "1px 0",
+                                    verticalAlign: "top",
+                                  }}
+                                >
+                                  No.
+                                </td>
+                                <td
+                                  style={{
+                                    width: "15px",
+                                    padding: "1px 0",
+                                    verticalAlign: "top",
+                                  }}
+                                >
+                                  :
+                                </td>
+                                <td style={{ padding: "1px 0", fontWeight: "bold" }}>
+                                  {nomorSurat || "......"}
+                                </td>
+                              </tr>
+                              <tr>
+                                <td style={{ padding: "1px 0", verticalAlign: "top" }}>
+                                  Perihal
+                                </td>
+                                <td style={{ padding: "1px 0", verticalAlign: "top" }}>:</td>
+                                <td style={{ padding: "1px 0", fontWeight: "bold" }}>
+                                  {perihal}
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </td>
+                        <td style={{ textAlign: "right", verticalAlign: "middle", padding: 0, width: "145px" }}>
+                          <img
+                            src={logoBase64 || "/logo_company.png"}
+                            alt="Logo PT Dian Pandu Pratama"
+                            style={{
+                              width: "134px",
+                              height: "58px",
+                              marginLeft: "auto",
+                              display: "block",
+                              objectFit: "contain",
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
 
-          {/* Title (Only for internship OL) */}
-          {olType === "internship" && (
-            <div style={{ textAlign: "center", marginBottom: "14px" }}>
-              <h1
-                style={{
-                  fontSize: "15px",
-                  fontWeight: "bold",
-                  textTransform: "uppercase",
-                  margin: "0 0 2px 0",
-                }}
-              >
-                SURAT PENAWARAN MAGANG
-              </h1>
-              <p style={{ fontSize: "12px", fontWeight: "bold", margin: 0 }}>
-                (OFFERING LETTER)
-              </p>
-            </div>
-          )}
-
-          {/* Nomor & Perihal */}
-          <table style={{ width: "100%", marginBottom: "12px" }}>
-            <tbody>
-              <tr>
-                <td
-                  style={{
-                    width: "70px",
-                    padding: "1px 0",
-                    verticalAlign: "top",
-                  }}
-                >
-                  No.
-                </td>
-                <td
-                  style={{
-                    width: "15px",
-                    padding: "1px 0",
-                    verticalAlign: "top",
-                  }}
-                >
-                  :
-                </td>
-                <td style={{ padding: "1px 0", fontWeight: "bold" }}>
-                  {nomorSurat || "......"}
-                </td>
-              </tr>
-              <tr>
-                <td style={{ padding: "1px 0", verticalAlign: "top" }}>
-                  Perihal
-                </td>
-                <td style={{ padding: "1px 0", verticalAlign: "top" }}>:</td>
-                <td style={{ padding: "1px 0", fontWeight: "bold" }}>
-                  {perihal}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-
-          {/* Body Text */}
-          <p style={{ marginBottom: "10px", textAlign: "justify" }}>
-            {olType === "employee"
-              ? "Sebagai tindak lanjut proses rekrutmen di PT Dian Pandu Pratama, berikut kami informasikan perincian hak dan benefit serta tugas dan tanggung jawab calon karyawan sebagaimana yang tercantum dalam kontrak kerja sebagai berikut:"
-              : "Sebagai tindak lanjut proses rekrutmen di PT Dian Pandu Pratama, berikut kami informasikan perincian hak dan benefit serta tugas dan tanggung jawab calon karyawan sebagaimana yang tercantum dalam kontrak kerja sebagai berikut:"}
-          </p>
-
-          {/* Detail Fields Table */}
-          <table style={{ width: "100%", marginBottom: "10px" }}>
-            <tbody>
-              <tr>
-                <td
-                  style={{
-                    width: "140px",
-                    padding: "2px 0",
-                    verticalAlign: "top",
-                  }}
-                >
-                  Nama
-                </td>
-                <td
-                  style={{
-                    width: "15px",
-                    padding: "2px 0",
-                    verticalAlign: "top",
-                  }}
-                >
-                  :
-                </td>
-                <td style={{ padding: "2px 0" }}>{candidateFullName}</td>
-              </tr>
-              <tr>
-                <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                  Posisi
-                </td>
-                <td style={{ padding: "2px 0", verticalAlign: "top" }}>:</td>
-                <td style={{ padding: "2px 0" }}>
-                  {selectedJob?.posisi || "-"}
-                </td>
-              </tr>
-              {olType === "employee" && (
-                <>
-                  <tr>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      Masa Kontrak
-                    </td>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      :
-                    </td>
-                    <td style={{ padding: "2px 0" }}>{masaKontrak || "-"}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      Point Of Hire
-                    </td>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      :
-                    </td>
-                    <td style={{ padding: "2px 0" }}>{pointOfHire || "-"}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      Area
-                    </td>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      :
-                    </td>
-                    <td style={{ padding: "2px 0" }}>{selectedArea || "-"}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      Roster & Jam Kerja
-                    </td>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      :
-                    </td>
-                    <td style={{ padding: "2px 0", textAlign: "justify" }}>
-                      {rosterJamKerja}
-                    </td>
-                  </tr>
-                </>
-              )}
-              {olType === "internship" && (
-                <>
-                  <tr>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      Area
-                    </td>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      :
-                    </td>
-                    <td style={{ padding: "2px 0" }}>{selectedArea || "-"}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      Masa Kontrak
-                    </td>
-                    <td style={{ padding: "2px 0", verticalAlign: "top" }}>
-                      :
-                    </td>
-                    <td style={{ padding: "2px 0" }}>{masaKontrak || "-"}</td>
-                  </tr>
-                </>
-              )}
-            </tbody>
-          </table>
-
-          {/* Tanggung Jawab */}
-          <p style={{ marginBottom: "4px", fontWeight: "normal" }}>
-            {olType === "employee"
-              ? "Kepada calon karyawan tersebut akan diberikan tanggung jawab dan memiliki Hak sebagai berikut:"
-              : "Kepada calon Magang tersebut akan diberikan hak serta tugas dan tanggung jawab sebagai berikut:"}
-          </p>
-
-          <p style={{ fontWeight: "bold", margin: "6px 0 2px 0" }}>
-            {olType === "employee"
-              ? "Tanggung Jawab:"
-              : "Tugas dan Tanggung Jawab:"}
-          </p>
-          <div style={{ paddingLeft: "16px", marginBottom: "6px" }}>
-            {tanggungJawab
-              .filter((t) => t.trim() !== "")
-              .map((item, idx) => (
-                <p key={idx} style={{ margin: "1px 0" }}>
-                  {idx + 1}. &nbsp;{item}
-                </p>
-              ))}
-          </div>
-
-          {/* Hak */}
-          <p style={{ fontWeight: "bold", margin: "6px 0 2px 0" }}>Hak:</p>
-          <div style={{ paddingLeft: "16px", marginBottom: "6px" }}>
-            {hak
-              .filter((h) => h.trim() !== "")
-              .map((item, idx) => (
-                <p key={idx} style={{ margin: "1px 0" }}>
-                  {idx + 1}. &nbsp;{item}
-                </p>
-              ))}
-          </div>
-
-          {/* Benefit - for internship */}
-          {olType === "internship" &&
-            benefit.filter((b) => b.trim() !== "").length > 0 && (
-              <>
-                <p style={{ fontWeight: "bold", margin: "6px 0 2px 0" }}>
-                  Benefit:
-                </p>
-                <div style={{ paddingLeft: "16px", marginBottom: "6px" }}>
-                  {benefit
-                    .filter((b) => b.trim() !== "")
-                    .map((item, idx) => (
-                      <p key={idx} style={{ margin: "1px 0" }}>
-                        {idx + 1}. &nbsp;{item}
+                  {/* Title (Only for internship OL) */}
+                  {olType === "internship" && (
+                    <div style={{ textAlign: "center", marginBottom: "12px" }}>
+                      <h1
+                        style={{
+                          fontSize: "15px",
+                          fontWeight: "bold",
+                          textTransform: "uppercase",
+                          margin: "0 0 2px 0",
+                        }}
+                      >
+                        SURAT PENAWARAN MAGANG
+                      </h1>
+                      <p style={{ fontSize: "12px", fontWeight: "bold", margin: 0 }}>
+                        (OFFERING LETTER)
                       </p>
-                    ))}
-                </div>
-              </>
-            )}
+                    </div>
+                  )}
 
-          {/* BPJS Section - Employee only */}
-          {olType === "employee" && (
-            <div style={{ marginBottom: "6px" }}>
-              {benefit.filter((b) => b.trim() !== "").length > 0 && (
-                <>
-                  <p style={{ fontWeight: "bold", margin: "6px 0 2px 0" }}>
-                    Benefit:
+                  {/* Body Text */}
+                  <p style={{ marginBottom: "10px", textAlign: "justify" }}>
+                    {olType === "employee"
+                      ? "Sebagai tindak lanjut proses rekrutmen di PT Dian Pandu Pratama, berikut kami informasikan perincian hak dan benefit serta tugas dan tanggung jawab calon karyawan sebagaimana yang tercantum dalam kontrak kerja sebagai berikut:"
+                      : "Sebagai tindak lanjut proses rekrutmen di PT Dian Pandu Pratama, berikut kami informasikan perincian hak dan benefit serta tugas dan tanggung jawab calon karyawan sebagaimana yang tercantum dalam kontrak kerja sebagai berikut:"}
                   </p>
-                  <div style={{ paddingLeft: "16px", marginBottom: "6px" }}>
-                    {benefit
-                      .filter((b) => b.trim() !== "")
+
+                  {/* Detail Fields Table */}
+                  <table style={{ width: "100%", marginBottom: "10px" }}>
+                    <tbody>
+                      <tr>
+                        <td
+                          style={{
+                            width: "140px",
+                            padding: "2px 0",
+                            verticalAlign: "top",
+                          }}
+                        >
+                          Nama
+                        </td>
+                        <td
+                          style={{
+                            width: "15px",
+                            padding: "2px 0",
+                            verticalAlign: "top",
+                          }}
+                        >
+                          :
+                        </td>
+                        <td style={{ padding: "2px 0" }}>{candidateFullName}</td>
+                      </tr>
+                      <tr>
+                        <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                          Posisi
+                        </td>
+                        <td style={{ padding: "2px 0", verticalAlign: "top" }}>:</td>
+                        <td style={{ padding: "2px 0" }}>
+                          {selectedJob?.posisi || "-"}
+                        </td>
+                      </tr>
+                      {olType === "employee" && (
+                        <>
+                          <tr>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              Masa Kontrak
+                            </td>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              :
+                            </td>
+                            <td style={{ padding: "2px 0" }}>{masaKontrak || "-"}</td>
+                          </tr>
+                          <tr>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              Point Of Hire
+                            </td>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              :
+                            </td>
+                            <td style={{ padding: "2px 0" }}>{pointOfHire || "-"}</td>
+                          </tr>
+                          <tr>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              Area
+                            </td>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              :
+                            </td>
+                            <td style={{ padding: "2px 0" }}>{selectedArea || "-"}</td>
+                          </tr>
+                          <tr>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              Roster & Jam Kerja
+                            </td>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              :
+                            </td>
+                            <td style={{ padding: "2px 0", textAlign: "justify" }}>
+                              {rosterJamKerja}
+                            </td>
+                          </tr>
+                        </>
+                      )}
+                      {olType === "internship" && (
+                        <>
+                          <tr>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              Area
+                            </td>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              :
+                            </td>
+                            <td style={{ padding: "2px 0" }}>{selectedArea || "-"}</td>
+                          </tr>
+                          <tr>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              Masa Kontrak
+                            </td>
+                            <td style={{ padding: "2px 0", verticalAlign: "top" }}>
+                              :
+                            </td>
+                            <td style={{ padding: "2px 0" }}>{masaKontrak || "-"}</td>
+                          </tr>
+                        </>
+                      )}
+                    </tbody>
+                  </table>
+
+                  {/* Tanggung Jawab */}
+                  <p style={{ marginBottom: "4px", fontWeight: "normal" }}>
+                    {olType === "employee"
+                      ? "Kepada calon karyawan tersebut akan diberikan tanggung jawab dan memiliki Hak sebagai berikut:"
+                      : "Kepada calon Magang tersebut akan diberikan hak serta tugas dan tanggung jawab sebagai berikut:"}
+                  </p>
+
+                  <p style={{ fontWeight: "bold", margin: "6px 0 2px 0" }}>
+                    {olType === "employee"
+                      ? "Tanggung Jawab:"
+                      : "Tugas dan Tanggung Jawab:"}
+                  </p>
+                  <div style={{ paddingLeft: "0", marginBottom: "6px" }}>
+                    {tanggungJawab
+                      .filter((t) => t.trim() !== "")
                       .map((item, idx) => (
                         <p key={idx} style={{ margin: "1px 0" }}>
                           {idx + 1}. &nbsp;{item}
                         </p>
                       ))}
                   </div>
-                </>
-              )}
 
-              <table
-                style={{ width: "100%", marginTop: "4px", marginBottom: "4px" }}
-              >
-                <tbody>
-                  <tr>
-                    <td
-                      style={{
-                        width: "50%",
-                        verticalAlign: "top",
-                        padding: "2px 4px",
-                      }}
-                    >
-                      <p style={{ fontWeight: "bold", margin: "0 0 2px 0" }}>
-                        Ditanggung Perusahaan:
-                      </p>
-                      {bpjsPerusahaan.map((item, idx) => (
-                        <p
-                          key={idx}
-                          style={{ margin: "1px 0", fontSize: "12px" }}
-                        >
-                          {idx + 1}. {item.label} : {item.value}
+                  {/* Hak */}
+                  <p style={{ fontWeight: "bold", margin: "6px 0 2px 0" }}>Hak:</p>
+                  <table
+                    style={{
+                      width: "100%",
+                      borderCollapse: "collapse",
+                      marginBottom: "6px",
+                      fontSize: "13px",
+                    }}
+                  >
+                    <tbody>
+                      {hak
+                        .filter((h) => h.trim() !== "")
+                        .map((item, idx) => {
+                          const colonIdx = item.indexOf(":");
+                          if (colonIdx !== -1) {
+                            const labelPart = item.slice(0, colonIdx).trim();
+                            const valuePart = item.slice(colonIdx + 1).trim();
+                            return (
+                              <tr key={idx}>
+                                <td
+                                  style={{
+                                    width: "50%",
+                                    verticalAlign: "top",
+                                    padding: "1px 4px 1px 0",
+                                  }}
+                                >
+                                  {idx + 1}. &nbsp;{labelPart}
+                                </td>
+                                <td
+                                  style={{
+                                    width: "50%",
+                                    verticalAlign: "top",
+                                    padding: "1px 0 1px 4px",
+                                  }}
+                                >
+                                  : {valuePart}
+                                </td>
+                              </tr>
+                            );
+                          }
+                          return (
+                            <tr key={idx}>
+                              <td
+                                colSpan={2}
+                                style={{
+                                  verticalAlign: "top",
+                                  padding: "1px 0",
+                                }}
+                              >
+                                {idx + 1}. &nbsp;{item}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+
+                  {/* Benefit - for internship */}
+                  {olType === "internship" &&
+                    benefit.filter((b) => b.trim() !== "").length > 0 && (
+                      <>
+                        <p style={{ fontWeight: "bold", margin: "6px 0 2px 0" }}>
+                          Benefit:
                         </p>
-                      ))}
-                    </td>
-                    <td
-                      style={{
-                        width: "50%",
-                        verticalAlign: "top",
-                        padding: "2px 4px",
-                      }}
-                    >
-                      <p style={{ fontWeight: "bold", margin: "0 0 2px 0" }}>
-                        Ditanggung Karyawan:
+                        <div style={{ paddingLeft: "0", marginBottom: "6px" }}>
+                          {benefit
+                            .filter((b) => b.trim() !== "")
+                            .map((item, idx) => (
+                              <p key={idx} style={{ margin: "1px 0" }}>
+                                {idx + 1}. &nbsp;{item}
+                              </p>
+                            ))}
+                        </div>
+                      </>
+                    )}
+
+                  {/* BPJS Section - Employee only */}
+                  {olType === "employee" && (
+                    <div style={{ marginBottom: "6px" }}>
+                      {benefit.filter((b) => b.trim() !== "").length > 0 && (
+                        <>
+                          <p style={{ fontWeight: "bold", margin: "6px 0 2px 0" }}>
+                            Benefit:
+                          </p>
+                          <div style={{ paddingLeft: "0", marginBottom: "6px" }}>
+                            {benefit
+                              .filter((b) => b.trim() !== "")
+                              .map((item, idx) => (
+                                <p key={idx} style={{ margin: "1px 0" }}>
+                                  {idx + 1}. &nbsp;{item}
+                                </p>
+                              ))}
+                          </div>
+                        </>
+                      )}
+
+                      <table
+                        data-pdf-keep-together="true"
+                        style={{ width: "100%", marginTop: "4px", marginBottom: "4px" }}
+                      >
+                        <tbody>
+                          <tr>
+                            <td
+                              style={{
+                                width: "50%",
+                                verticalAlign: "top",
+                                padding: "2px 4px 2px 0",
+                              }}
+                            >
+                              <p style={{ fontWeight: "bold", margin: "0 0 2px 0" }}>
+                                Ditanggung Perusahaan:
+                              </p>
+                              {bpjsPerusahaan.map((item, idx) => (
+                                <p
+                                  key={idx}
+                                  style={{ margin: "1px 0", fontSize: "12px" }}
+                                >
+                                  {idx + 1}. {item.label} : {item.value}
+                                </p>
+                              ))}
+                            </td>
+                            <td
+                              style={{
+                                width: "50%",
+                                verticalAlign: "top",
+                                padding: "2px 4px",
+                              }}
+                            >
+                              <p style={{ fontWeight: "bold", margin: "0 0 2px 0" }}>
+                                Ditanggung Karyawan:
+                              </p>
+                              {bpjsKaryawan.map((item, idx) => (
+                                <p
+                                  key={idx}
+                                  style={{ margin: "1px 0", fontSize: "12px" }}
+                                >
+                                  {idx + 1}. {item.label}
+                                  {item.value ? ` : ${item.value}` : ""}
+                                </p>
+                              ))}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* Closing & Signatures (Keep Together so never split across PDF pages) */}
+                  <div data-pdf-keep-together="true">
+                    <p style={{ marginBottom: "6px", textAlign: "justify" }}>
+                      {olType === "employee"
+                        ? "Demikian Surat Penawaran Kerja ini kami sampaikan."
+                        : `Demikian Offering Letter ini kami sampaikan. Apabila Anda setuju dengan penawaran yang diberikan, silahkan tanda tangani offering letter ini di tempat yang sudah disediakan. Apabila masih ada hal-hal yang ingin ditanyakan seputar penawaran kerja ini, silahkan menghubungi tim recruitment untuk pertanyaan lebih lanjut. Atas perhatian dan Kerjasama kami ucapkan terima kasih.`}
+                    </p>
+
+                    {olType === "employee" && (
+                      <p style={{ marginBottom: "14px", textAlign: "justify" }}>
+                        Atas perhatian dan kesediaan Saudara untuk bergabung bersama PT
+                        Dian Pandu Pratama, kami ucapkan terima kasih.
                       </p>
-                      {bpjsKaryawan.map((item, idx) => (
-                        <p
-                          key={idx}
-                          style={{ margin: "1px 0", fontSize: "12px" }}
-                        >
-                          {idx + 1}. {item.label}
-                          {item.value ? ` : ${item.value}` : ""}
-                        </p>
-                      ))}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          )}
+                    )}
 
-          {/* Closing */}
-          <p style={{ marginBottom: "6px", textAlign: "justify" }}>
-            {olType === "employee"
-              ? "Demikian Surat Penawaran Kerja ini kami sampaikan."
-              : `Demikian Offering Letter ini kami sampaikan. Apabila Anda setuju dengan penawaran yang diberikan, silahkan tanda tangani offering letter ini di tempat yang sudah disediakan. Apabila masih ada hal-hal yang ingin ditanyakan seputar penawaran kerja ini, silahkan menghubungi tim recruitment untuk pertanyaan lebih lanjut. Atas perhatian dan Kerjasama kami ucapkan terima kasih.`}
-          </p>
-
-          {olType === "employee" && (
-            <p style={{ marginBottom: "16px", textAlign: "justify" }}>
-              Atas perhatian dan kesediaan Saudara untuk bergabung bersama PT
-              Dian Pandu Pratama, kami ucapkan terima kasih.
-            </p>
-          )}
-
-          {/* Signatures */}
-          <p style={{ marginBottom: "8px" }}>Cikarang, {formattedDate}</p>
-          <table style={{ width: "100%", marginTop: "4px" }}>
-            <tbody>
-              <tr>
-                <td style={{ width: "50%", paddingBottom: "70px" }}>
-                  Mengetahui,
-                </td>
-                <td
-                  style={{
-                    width: "50%",
-                    textAlign: "right",
-                    paddingBottom: "70px",
-                  }}
-                >
-                  Menyetujui,
+                    {/* Signatures */}
+                    <p style={{ marginBottom: "8px" }}>Cikarang, {formattedDate}</p>
+                    <table style={{ width: "100%", marginTop: "4px", borderCollapse: "collapse" }}>
+                      <tbody>
+                        <tr>
+                          <td style={{ width: "50%", verticalAlign: "top", padding: "0 0 8px 0" }}>
+                            <p style={{ margin: "0 0 8px 0" }}>Mengetahui,</p>
+                            {/* Placeholder Logo DPP (Watermark) sama seperti surat MCU */}
+                            <div
+                              style={{
+                                margin: "6px 0 8px 0",
+                                minHeight: "48px",
+                                display: "flex",
+                                alignItems: "center",
+                                opacity: 0.22,
+                              }}
+                            >
+                              <img
+                                src={logoBase64 || "/logo_company.png"}
+                                alt="Logo PT Dian Pandu Pratama"
+                                style={{
+                                  width: "96px",
+                                  height: "41px",
+                                  display: "block",
+                                  objectFit: "contain",
+                                }}
+                              />
+                            </div>
+                          </td>
+                          <td
+                            style={{
+                              width: "50%",
+                              verticalAlign: "top",
+                              textAlign: "right",
+                              padding: "0 0 8px 0",
+                            }}
+                          >
+                            <p style={{ margin: 0 }}>Menyetujui,</p>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td style={{ padding: 0 }}>
+                            <p style={{ fontWeight: "bold", margin: "0 0 2px 0" }}>
+                              {olType === "employee" ? "Mursidi" : "Felix Deo Gratias"}
+                            </p>
+                            <p style={{ fontSize: "11px", color: "#555", margin: 0 }}>
+                              {olType === "employee"
+                                ? "Recruitment & People Development Dept. Head"
+                                : "Koordinator Recruitment HO"}
+                            </p>
+                          </td>
+                          <td style={{ textAlign: "right", padding: 0 }}>
+                            <p style={{ fontWeight: "bold", margin: "0 0 2px 0" }}>
+                              {candidateFullName}
+                            </p>
+                            <p style={{ fontSize: "11px", color: "#555", margin: 0 }}>
+                              {olType === "employee"
+                                ? "Calon Karyawan"
+                                : "Calon Karyawan Magang"}
+                            </p>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </td>
               </tr>
+
+              {/* Footer Address Row (Pinned cleanly to bottom-right of A4 page) */}
               <tr>
-                <td>
-                  <p style={{ fontWeight: "bold" }}>
-                    {olType === "employee" ? "Mursidi" : "Felix Deo Gratias"}
-                  </p>
-                  <p style={{ fontSize: "11px", color: "#555" }}>
-                    {olType === "employee"
-                      ? "Recruitment & People Development Dept. Head"
-                      : "Koordinator Recruitment HO"}
-                  </p>
-                </td>
-                <td style={{ textAlign: "right" }}>
-                  <p style={{ fontWeight: "bold", fontStyle: "italic" }}>
-                    {candidateFullName}
-                  </p>
-                  <p style={{ fontSize: "11px", color: "#555" }}>
-                    {olType === "employee"
-                      ? "Calon Karyawan"
-                      : "Calon Karyawan Magang"}
-                  </p>
+                <td style={{ verticalAlign: "bottom", padding: "24px 0 0 0" }}>
+                  <table
+                    data-pdf-keep-together="true"
+                    style={{
+                      width: "100%",
+                      borderCollapse: "collapse",
+                      fontSize: "10px",
+                      color: "#333333",
+                    }}
+                  >
+                    <tbody>
+                      <tr>
+                        <td
+                          style={{
+                            verticalAlign: "middle",
+                            textAlign: "right",
+                            padding: "0 8px 3px 0",
+                            lineHeight: "1.25",
+                          }}
+                        >
+                          <div style={{ margin: 0 }}>
+                            Jl. Jababeka XII Blok I Kawasan Industri
+                          </div>
+                          <div style={{ margin: 0 }}>
+                            Jababeka Cikarang 17530 – Indonesia
+                          </div>
+                        </td>
+                        <td style={{ width: "2px", verticalAlign: "middle", padding: 0 }}>
+                          <div
+                            style={{
+                              width: "1.5px",
+                              height: "22px",
+                              backgroundColor: "#dc2626",
+                              display: "block",
+                            }}
+                          />
+                        </td>
+                        <td
+                          style={{
+                            width: "23px",
+                            verticalAlign: "middle",
+                            padding: "0 0 0 8px",
+                          }}
+                        >
+                          <svg
+                            width="15"
+                            height="20"
+                            viewBox="0 0 24 32"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                            style={{ display: "block" }}
+                          >
+                            <path
+                              d="M12 0C5.373 0 0 5.373 0 12C0 20.25 12 32 12 32C12 32 24 20.25 24 12C24 5.373 18.627 0 12 0Z"
+                              fill="#A3A3A3"
+                            />
+                            <circle cx="12" cy="11.5" r="4.5" fill="#FFFFFF" />
+                          </svg>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </td>
               </tr>
             </tbody>
@@ -3241,7 +3688,7 @@ export default function GenerateDocumentsClient({
 
               <div className="flex items-center gap-2">
                 {bastZipProgress.step >= 5 &&
-                bastZipProgress.percent === 100 ? (
+                  bastZipProgress.percent === 100 ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 ) : bastZipProgress.step === 5 ? (
                   <Loader2 className="w-4 h-4 text-primary animate-spin shrink-0" />
