@@ -912,7 +912,7 @@ export default function AdvancedDocumentVerificationPage({
     uploadedCache: Map<File, Promise<any>> = new Map(),
   ): Promise<any> => {
     if (!obj) return obj;
-    if (obj instanceof File) return obj; // do not traverse raw File objects
+    if (obj instanceof File || obj instanceof Date) return obj; // preserve File & Date instances
 
     if (Array.isArray(obj)) {
       return Promise.all(
@@ -1356,9 +1356,10 @@ export default function AdvancedDocumentVerificationPage({
   const handleDownloadZip = async () => {
     try {
       setIsDownloadingZip(true);
-      const res = await fetch(
-        `/api/candidates/${unwrappedParams.candidateId}/documents-zip`,
-      );
+      const zipEndpoint = application?.id
+        ? `/api/candidates/${unwrappedParams.candidateId}/documents-zip?applicationId=${encodeURIComponent(application.id)}`
+        : `/api/candidates/${unwrappedParams.candidateId}/documents-zip`;
+      const res = await fetch(zipEndpoint);
       if (!res.ok) {
         const errorData = await res.json().catch(() => null);
         window.alert(
@@ -5193,10 +5194,10 @@ export default function AdvancedDocumentVerificationPage({
                   />
                   {isDownloadingZip
                     ? "Mengunduh Berkas ZIP..."
-                    : "Unduh Dokumen Pokok (.ZIP)"}
+                    : "Unduh Semua Dokumen (.ZIP)"}
                 </span>
                 <span className="text-[11px] font-medium text-blue-600/90 bg-white/80 border border-blue-200 px-2 py-0.5 rounded shadow-2xs">
-                  Profil, Signed OL, MCU, dll
+                  Profil & CV Screening – PKWT
                 </span>
               </button>
               <button

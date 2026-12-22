@@ -10,50 +10,13 @@ import {
   generateDummyAvatarSvg,
   generateDummyPdfBuffer,
 } from "@/lib/dummy-file-generator";
+import {
+  collectCandidateZipEntries,
+  extractKeyFromApiUrl,
+  sanitizeZipSegment,
+  type ZipDocEntry,
+} from "@/lib/candidate-zip-docs";
 import JSZip from "jszip";
-
-const TYPE_MAPPING: Record<string, { prefix: string; label: string }> = {
-  ktp: { prefix: "01", label: "KTP" },
-  kk: { prefix: "02", label: "Kartu_Keluarga" },
-  "kartu keluarga": { prefix: "02", label: "Kartu_Keluarga" },
-  cv: { prefix: "03", label: "Curriculum_Vitae" },
-  ijazah: { prefix: "04", label: "Ijazah_Terakhir" },
-  photo: { prefix: "05", label: "Pas_Foto" },
-  "pas foto": { prefix: "05", label: "Pas_Foto" },
-  sertifikat: { prefix: "06", label: "Sertifikat" },
-  "sertifikat bnsp": { prefix: "06", label: "Sertifikat_BNSP" },
-  bnsp: { prefix: "06", label: "Sertifikat_BNSP" },
-};
-
-interface ZipDocEntry {
-  prefix: string;
-  label: string;
-  category: "Profil" | "Tahapan Seleksi";
-  originalName?: string | null;
-  objectKey?: string | null;
-  fileUrl?: string | null;
-  base64?: string | null;
-  mimeType?: string | null;
-}
-
-function sanitizeSegment(str: string): string {
-  return str
-    .replace(/[^a-zA-Z0-9_\-]/g, "_")
-    .replace(/_+/g, "_")
-    .replace(/^_|_$/g, "");
-}
-
-function extractKeyFromApiUrl(url?: string | null): string | null {
-  if (!url || !url.includes("/api/file")) return null;
-  try {
-    const parsed = new URL(url, "http://localhost");
-    const key = parsed.searchParams.get("key");
-    return key ? decodeURIComponent(key) : null;
-  } catch {
-    const match = url.match(/[?&]key=([^&]+)/);
-    return match ? decodeURIComponent(match[1]) : null;
-  }
-}
 
 function getFileExtension(doc: {
   mimeType?: string | null;
@@ -84,46 +47,6 @@ function getFileExtension(doc: {
   }
 
   return ".pdf";
-}
-
-interface StageFileLike {
-  name?: string;
-  objectKey?: string;
-  url?: string;
-  fileUrl?: string;
-  base64?: string;
-  type?: string;
-  mimeType?: string;
-}
-
-interface StageDataShape {
-  offeringLetter?: {
-    candidateResponse?: {
-      signedFile?: StageFileLike | null;
-    } | null;
-  } | null;
-  mcu?: {
-    candidateProof?: {
-      file?: StageFileLike | null;
-    } | null;
-  } | null;
-  messages?: Array<{
-    sender?: string;
-    attachment?: StageFileLike | null;
-  }>;
-}
-
-function parseStageData(raw: unknown): StageDataShape {
-  if (!raw) return {};
-  if (typeof raw === "string") {
-    try {
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? (parsed as StageDataShape) : {};
-    } catch {
-      return {};
-    }
-  }
-  return typeof raw === "object" ? (raw as StageDataShape) : {};
 }
 
 async function resolveFileBuffer(entry: ZipDocEntry): Promise<Buffer | null> {
@@ -183,7 +106,8 @@ async function resolveFileBuffer(entry: ZipDocEntry): Promise<Buffer | null> {
 
   // 4. External HTTP(S) URL
   const httpUrl =
-    entry.fileUrl && (entry.fileUrl.startsWith("http://") || entry.fileUrl.startsWith("https://"))
+    entry.fileUrl &&
+    (entry.fileUrl.startsWith("http://") || entry.fileUrl.startsWith("https://"))
       ? entry.fileUrl
       : null;
   if (httpUrl) {
@@ -247,13 +171,20 @@ export async function GET(
       );
     }
 
+    const applicationId = request.nextUrl.searchParams.get("applicationId");
+
     const includeSpec = {
       documents: true,
       user: true,
       applications: {
-        where: { deletedAt: null },
+        where: {
+          deletedAt: null,
+          ...(applicationId ? { id: applicationId } : {}),
+        },
         include: {
           offeringLetter: true,
+          medicalCheckUp: true,
+          assessments: true,
           job: {
             select: {
               noRegistrasi: true,
@@ -286,142 +217,33 @@ export async function GET(
       );
     }
 
-    const entries: ZipDocEntry[] = [];
-    const seenKeys = new Set<string>();
-
-    const pushEntryIfUnique = (entry: ZipDocEntry) => {
-      const dedupKey =
-        entry.objectKey ||
-        extractKeyFromApiUrl(entry.fileUrl) ||
-        extractKeyFromApiUrl(entry.base64) ||
-        (entry.base64 ? `b64:${entry.base64.slice(0, 80)}:${entry.base64.length}` : null) ||
-        entry.fileUrl;
-      if (!dedupKey) return;
-      if (seenKeys.has(dedupKey)) return;
-      seenKeys.add(dedupKey);
-      entries.push(entry);
-    };
-
-    // A. Dokumen Pokok dari Profil Kandidat
-    const profileDocs = profile.documents || [];
-    for (let i = 0; i < profileDocs.length; i++) {
-      const doc = profileDocs[i];
-      const docTypeLower = (doc.documentType || "").toLowerCase().trim();
-      const typeInfo = TYPE_MAPPING[docTypeLower] || {
-        prefix: String(i + 1).padStart(2, "0"),
-        label: sanitizeSegment(doc.documentType || "Dokumen_Profil"),
-      };
-      pushEntryIfUnique({
-        prefix: typeInfo.prefix,
-        label: typeInfo.label,
-        category: "Profil",
-        objectKey: doc.objectKey,
-        fileUrl: doc.fileUrl,
-        mimeType: doc.mimeType,
-      });
-    }
-
-    // B. Dokumen yang Diunggah Kandidat pada Tahapan Seleksi (Signed OL, Bukti MCU, Lampiran Chat)
-    let stageDocSeq = 7;
-    const nextPrefix = () => String(stageDocSeq++).padStart(2, "0");
-
-    for (const app of profile.applications || []) {
-      const sd = parseStageData(app.stageData);
-      const jobSuffix = app.job?.noRegistrasi
-        ? `_${sanitizeSegment(app.job.noRegistrasi)}`
-        : "";
-      const includeJobSuffix = (profile.applications?.length || 0) > 1;
-      const suffix = includeJobSuffix ? jobSuffix : "";
-
-      // 1. Signed Offering Letter (from stageData.offeringLetter.candidateResponse.signedFile)
-      const signedOlFile = sd.offeringLetter?.candidateResponse?.signedFile;
-      if (signedOlFile && typeof signedOlFile === "object") {
-        pushEntryIfUnique({
-          prefix: nextPrefix(),
-          label: `Signed_Offering_Letter${suffix}`,
-          category: "Tahapan Seleksi",
-          originalName: signedOlFile.name,
-          objectKey: signedOlFile.objectKey,
-          fileUrl: signedOlFile.url || signedOlFile.fileUrl,
-          base64: signedOlFile.base64,
-          mimeType: signedOlFile.type,
-        });
-      }
-
-      // 1b. Relational OfferingLetter signedDocumentKey fallback
-      if (app.offeringLetter?.signedDocumentKey || app.offeringLetter?.signedDocumentUrl) {
-        pushEntryIfUnique({
-          prefix: nextPrefix(),
-          label: `Signed_Offering_Letter${suffix}`,
-          category: "Tahapan Seleksi",
-          objectKey: app.offeringLetter.signedDocumentKey,
-          fileUrl: app.offeringLetter.signedDocumentUrl,
-          mimeType: "application/pdf",
-        });
-      }
-
-      // 2. Bukti Kehadiran / Kwitansi MCU dari Kandidat
-      const mcuProofFile = sd.mcu?.candidateProof?.file;
-      if (mcuProofFile && typeof mcuProofFile === "object") {
-        pushEntryIfUnique({
-          prefix: nextPrefix(),
-          label: `Bukti_MCU_Kandidat${suffix}`,
-          category: "Tahapan Seleksi",
-          originalName: mcuProofFile.name,
-          objectKey: mcuProofFile.objectKey,
-          fileUrl: mcuProofFile.url || mcuProofFile.fileUrl,
-          base64: mcuProofFile.base64,
-          mimeType: mcuProofFile.type,
-        });
-      }
-
-      // 3. Lampiran file yang dikirim oleh kandidat di Chat
-      if (Array.isArray(sd.messages)) {
-        let chatAttIdx = 1;
-        for (const msg of sd.messages) {
-          if (msg?.sender === "CANDIDATE" && msg?.attachment && typeof msg.attachment === "object") {
-            const att = msg.attachment;
-            const cleanBase = att.name
-              ? sanitizeSegment(att.name.replace(/\.[^.]+$/, "")).slice(0, 40)
-              : `File_${chatAttIdx}`;
-            pushEntryIfUnique({
-              prefix: nextPrefix(),
-              label: `Lampiran_Chat_${chatAttIdx}_${cleanBase}${suffix}`,
-              category: "Tahapan Seleksi",
-              originalName: att.name,
-              objectKey: att.objectKey,
-              fileUrl: att.url || att.fileUrl,
-              base64: att.base64,
-              mimeType: att.mimeType || att.type,
-            });
-            chatAttIdx++;
-          }
-        }
-      }
-    }
+    const entries = collectCandidateZipEntries({
+      profileDocuments: profile.documents,
+      applications: profile.applications,
+    });
 
     if (entries.length === 0) {
       return NextResponse.json(
         {
           message:
-            "Kandidat ini belum memiliki dokumen yang diunggah (baik di profil maupun di tahapan seleksi).",
+            "Belum ada dokumen yang diunggah untuk kandidat ini (baik di profil maupun tahapan CV Screening hingga PKWT).",
         },
         { status: 404 }
       );
     }
 
     const candidateName = profile.user?.name || "Kandidat";
-    const sanitizedName = sanitizeSegment(candidateName) || "Kandidat";
+    const sanitizedName = sanitizeZipSegment(candidateName) || "Kandidat";
     const decryptedNik =
       (profile.nik ? decryptField(profile.nik) : null) || "NoNIK";
     const cleanNik = decryptedNik.replace(/[^a-zA-Z0-9]/g, "") || "NoNIK";
     const dateStr = new Date().toISOString().split("T")[0];
-    const zipFileName = `Dokumen_${sanitizedName}_${cleanNik}_${dateStr}.zip`;
+    const zipFileName = `Dokumen_Lengkap_${sanitizedName}_${cleanNik}_${dateStr}.zip`;
 
     const zip = new JSZip();
     const manifestLines: string[] = [
       "============================================================",
-      "ARSIP LENGKAP DOKUMEN KANDIDAT",
+      "ARSIP LENGKAP DOKUMEN KANDIDAT (PROFIL & CV SCREENING - PKWT)",
       "============================================================",
       `Nama Kandidat : ${candidateName}`,
       `NIK           : ${decryptedNik}`,
@@ -432,30 +254,30 @@ export async function GET(
     ];
 
     let validFilesCount = 0;
-    const usedFileNames = new Set<string>();
+    const usedZipPaths = new Set<string>();
 
     for (const entry of entries) {
       const ext = getFileExtension(entry);
       const baseFileName = `${entry.prefix}_${entry.label}_${sanitizedName}`;
-      let fileName = `${baseFileName}${ext}`;
+      let zipPath = `${entry.folder}/${baseFileName}${ext}`;
       let dupCounter = 2;
-      while (usedFileNames.has(fileName.toLowerCase())) {
-        fileName = `${baseFileName}_${dupCounter}${ext}`;
+      while (usedZipPaths.has(zipPath.toLowerCase())) {
+        zipPath = `${entry.folder}/${baseFileName}_${dupCounter}${ext}`;
         dupCounter++;
       }
-      usedFileNames.add(fileName.toLowerCase());
+      usedZipPaths.add(zipPath.toLowerCase());
 
       const fileBuffer = await resolveFileBuffer(entry);
 
       if (fileBuffer) {
-        zip.file(fileName, fileBuffer);
+        zip.file(zipPath, fileBuffer);
         validFilesCount++;
         manifestLines.push(
-          `[OK] [${entry.category}] ${fileName} (${(fileBuffer.length / 1024).toFixed(1)} KB)`
+          `[OK] [${entry.stageLabel} | ${entry.uploadedBy}] ${zipPath} (${(fileBuffer.length / 1024).toFixed(1)} KB)`
         );
       } else {
         manifestLines.push(
-          `[GAGAL] [${entry.category}] ${fileName} - Berkas tidak dapat ditemukan di penyimpanan.`
+          `[GAGAL] [${entry.stageLabel} | ${entry.uploadedBy}] ${zipPath} - Berkas tidak dapat ditemukan di penyimpanan.`
         );
       }
     }
