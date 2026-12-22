@@ -7,6 +7,7 @@ import { Menu, User } from "lucide-react";
 import { useSession } from "next-auth/react";
 import CandidateSidebar from "@/components/layout/CandidateSidebar";
 import PrivacyModal from "@/components/candidate/PrivacyModal";
+import FloatingChatWidget from "@/components/chat/FloatingChatWidget";
 
 export default function CandidateDashboardLayout({
   children,
@@ -103,6 +104,7 @@ export default function CandidateDashboardLayout({
           {children}
         </main>
       </div>
+      <FloatingChatWidget mode="candidate" />
     </div>
   );
 }

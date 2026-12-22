@@ -18,6 +18,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import {
   getFilteredPipelineData,
 } from "@/app/actions/job";
+import { evaluateStageSla } from "@/lib/stage-sla";
 
 interface PipelineClientProps {
   initialJobs: any[];
@@ -181,26 +182,27 @@ export default function PipelineClient({
     return true;
   });
 
-  const getAppStatus = (app: any) => {
+  const getAppSlaInfo = (app: any): { status: "normal" | "overdue"; overdueDays: number } => {
     const job = jobs.find((j) => j.id === app.jobId);
-    if (!job || !job.timeline) return "normal";
+    if (!job || !job.timeline) return { status: "normal", overdueDays: 0 };
 
     const stageTimeline = job.timeline.find((t: any) => t.stageId === app.currentStageId);
-    if (!stageTimeline || stageTimeline.status === "Completed") return "normal";
-
-    const isUnlimited =
-      stageTimeline.stage?.slaDays === 0 ||
-      ["stage_8", "stage_9", "stage_10"].includes(app.currentStageId) ||
-      ["training", "induction", "pkwt"].some((n) => (stageTimeline.stage?.name || "").toLowerCase().includes(n));
-    if (isUnlimited) return "normal";
-
-    const deadline = new Date(stageTimeline.deadlineDate);
-    const now = new Date();
-
-    if (now > deadline) {
-      return "overdue";
+    if (!stageTimeline || stageTimeline.status === "Completed") {
+      return { status: "normal", overdueDays: 0 };
     }
-    return "normal";
+
+    const isUnlimited = stageTimeline.stage?.slaDays === 0;
+    if (isUnlimited) return { status: "normal", overdueDays: 0 };
+
+    const sla = evaluateStageSla({
+      stageId: app.currentStageId,
+      timeline: job.timeline,
+      isCurrent: true,
+    });
+
+    return sla.isOverdue
+      ? { status: "overdue", overdueDays: sla.overdueDays }
+      : { status: "normal", overdueDays: 0 };
   };
 
   const getJobName = (jobId: string) => {
@@ -409,8 +411,9 @@ export default function PipelineClient({
               <div className="p-3 overflow-y-auto flex-1 space-y-2.5 custom-scrollbar">
                 {visibleStageApps.map((app) => {
                   const profile = candidateProfiles[app.candidateProfileId] || {};
-                  const status = getAppStatus(app);
-                  const isAppOverdue = status === "overdue";
+                  const slaInfo = getAppSlaInfo(app);
+                  const isAppOverdue = slaInfo.status === "overdue";
+                  const overdueDays = slaInfo.overdueDays;
                   const hasNote = app.stageNotes && app.stageNotes[app.currentStageId];
 
                   return (
@@ -466,15 +469,29 @@ export default function PipelineClient({
                         <div className="mt-2 pt-2 border-t border-red-100">
                           {hasNote ? (
                             <div
-                              className="text-[10px] text-red-800 bg-red-50 p-1.5 rounded line-clamp-2"
+                              className="text-[10px] text-red-800 bg-red-50 p-1.5 rounded flex items-start justify-between gap-1.5"
                               title={hasNote}
                             >
-                              <span className="font-bold">Note:</span> {hasNote}
+                              <span className="line-clamp-2">
+                                <span className="font-bold">Note:</span> {hasNote}
+                              </span>
+                              {overdueDays > 0 && (
+                                <span className="px-1.5 py-0.5 bg-red-100 text-red-700 rounded font-mono text-[10px] font-extrabold shrink-0">
+                                  H+{overdueDays}
+                                </span>
+                              )}
                             </div>
                           ) : (
-                            <div className="w-full py-1 flex items-center gap-1.5 text-[10px] font-bold text-red-600 bg-red-50 rounded px-1.5">
-                              <AlertCircle className="w-3 h-3 shrink-0" />
-                              Overdue Deadline
+                            <div className="w-full py-1 flex items-center justify-between gap-1.5 text-[10px] font-bold text-red-600 bg-red-50 rounded px-2">
+                              <span className="flex items-center gap-1.5">
+                                <AlertCircle className="w-3 h-3 shrink-0" />
+                                Overdue Deadline
+                              </span>
+                              {overdueDays > 0 && (
+                                <span className="px-1.5 py-0.5 bg-red-100 text-red-700 rounded font-mono text-[10px] font-extrabold shrink-0">
+                                  H+{overdueDays}
+                                </span>
+                              )}
                             </div>
                           )}
                         </div>

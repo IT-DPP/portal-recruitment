@@ -1106,9 +1106,9 @@ async function main() {
     { id: 'stage_5', name: 'Interview User', orderIndex: 5, slaDays: 5, reminderDays: 1 },
     { id: 'stage_6', name: 'Offering', orderIndex: 6, slaDays: 3, reminderDays: 1 },
     { id: 'stage_7', name: 'MCU', orderIndex: 7, slaDays: 5, reminderDays: 1 },
-    { id: 'stage_8', name: 'Training', orderIndex: 8, slaDays: 0, reminderDays: 0 },
-    { id: 'stage_9', name: 'Induction', orderIndex: 9, slaDays: 0, reminderDays: 0 },
-    { id: 'stage_10', name: 'PKWT', orderIndex: 10, slaDays: 0, reminderDays: 0 }
+    { id: 'stage_8', name: 'Training', orderIndex: 8, slaDays: 30, reminderDays: 3 },
+    { id: 'stage_9', name: 'Induction', orderIndex: 9, slaDays: 3, reminderDays: 1 },
+    { id: 'stage_10', name: 'PKWT', orderIndex: 10, slaDays: 1, reminderDays: 1 }
   ];
 
   for (const st of pipelineStagesList) {
@@ -1447,8 +1447,12 @@ async function main() {
       await prisma.jobTimeline.deleteMany({ where: { jobId: job.id } });
 
       let currentStart = new Date(j.publishedDate || j.tanggalMasuk);
-      for (let i = 0; i < allStages.length; i++) {
-        const stage = allStages[i];
+      const applicableStages = j.requiresSkillTest
+        ? allStages
+        : allStages.filter((s) => s.id !== 'stage_4');
+
+      for (let i = 0; i < applicableStages.length; i++) {
+        const stage = applicableStages[i];
         const deadline = daysAhead(stage.slaDays);
 
         let timelineStatus = 'Pending';

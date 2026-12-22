@@ -155,19 +155,23 @@ export default function PipelineBoard({
     const stageInfo = timeline.find((t) => t.id === stageId || t.stageId === stageId);
     if (!stageInfo || stageInfo.status === "Completed") return { type: "normal" };
 
-    const stageTitle = (stageInfo.title || stageInfo.stage?.name || "").toLowerCase();
     const isUnlimited =
-      stageInfo.slaDays === 0 ||
-      stageInfo.stage?.slaDays === 0 ||
-      ["stage_8", "stage_9", "stage_10"].includes(stageInfo.stageId || stageInfo.id) ||
-      ["training", "induction", "pkwt"].some((n) => stageTitle.includes(n));
+      stageInfo.slaDays === 0 || stageInfo.stage?.slaDays === 0;
 
     if (isUnlimited) return { type: "normal" };
 
     const deadline = new Date(stageInfo.deadlineDate);
     const now = new Date();
 
-    if (now > deadline) return { type: "overdue" };
+    if (now > deadline) {
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const deadlineStart = new Date(deadline.getFullYear(), deadline.getMonth(), deadline.getDate());
+      const overdueDays = Math.max(
+        0,
+        Math.round((todayStart.getTime() - deadlineStart.getTime()) / (1000 * 60 * 60 * 24)),
+      );
+      return { type: "overdue", overdueDays };
+    }
 
     const sla = slaConfig[stageId];
     if (sla && sla.reminderDays > 0) {
@@ -290,12 +294,7 @@ export default function PipelineBoard({
                 <p className="text-[10px] font-mono font-medium flex items-center gap-1.5 text-slate-500">
                   <Clock className="w-3 h-3" />
                   Batas:{" "}
-                  {stage.slaDays === 0 ||
-                  stage.stage?.slaDays === 0 ||
-                  ["stage_8", "stage_9", "stage_10"].includes(stage.stageId || stage.id) ||
-                  ["training", "induction", "pkwt"].some((n) =>
-                    (stage.title || stage.stage?.name || "").toLowerCase().includes(n)
-                  )
+                  {stage.slaDays === 0 || stage.stage?.slaDays === 0
                     ? "No Limit (Lifetime SLA)"
                     : new Date(stage.deadlineDate).toLocaleDateString("id-ID")}
                 </p>
@@ -303,6 +302,7 @@ export default function PipelineBoard({
                 {stageStatus.type === "overdue" && (
                   <div className="mt-1.5 text-[9px] font-bold uppercase tracking-wider text-red-700 bg-red-100 inline-flex items-center gap-1 px-1.5 py-0.5 rounded">
                     <AlertCircle className="w-3 h-3" /> Overdue
+                    {(stageStatus.overdueDays ?? 0) > 0 ? ` H+${stageStatus.overdueDays}` : ""}
                   </div>
                 )}
                 {stageStatus.type === "reminder" && (

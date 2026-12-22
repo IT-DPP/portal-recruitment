@@ -24,6 +24,7 @@ export interface AdvancedCalendarEvent extends Event {
   stageName?: string;
   candidateName?: string;
   isCandidateMode?: boolean;
+  isOverdue?: boolean;
   applicationsData?: any[]; // Array of application objects for General mode
   singleDetailData?: any;   // Single object for Candidate mode
 }
@@ -56,7 +57,9 @@ export default function AdvancedCalendar({ events, onEventClick, currentDate: pr
   const eventPropGetter = (event: AdvancedCalendarEvent) => {
     let backgroundColor = '#3b82f6'; // default blue
 
-    if (event.isCandidateMode) {
+    if (event.isOverdue) {
+      backgroundColor = '#dc2626'; // red-600 for SLA overdue stage
+    } else if (event.isCandidateMode) {
       // In candidate mode, use distinct colors for different stages
       if (event.stageName?.includes('HR')) {
         backgroundColor = '#eab308'; // yellow-500
@@ -125,6 +128,9 @@ export default function AdvancedCalendar({ events, onEventClick, currentDate: pr
           <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded-full bg-[#0d9488]"></div>Offering</div>
           <div className="flex items-center gap-1.5 ml-2 border-l pl-3 border-table-border">
             <div className="w-3 h-3 rounded-full bg-[#0f4c81]"></div>Administrasi / Pipeline
+          </div>
+          <div className="flex items-center gap-1.5">
+            <div className="w-3 h-3 rounded-full bg-red-600"></div>Overdue
           </div>
         </div>
       </div>

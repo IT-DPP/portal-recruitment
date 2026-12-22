@@ -179,7 +179,9 @@ export function validateStageGateTransition(
     const hasDate = off.date;
     const hasFile = off.file;
     const candidateStatus = off.candidateResponse?.status;
-    if (!hasDate || !hasFile) {
+    const hasSignedOl =
+      candidateStatus === "ACCEPTED" && Boolean(off.candidateResponse?.signedFile);
+    if (!hasSignedOl && (!hasDate || !hasFile)) {
       return {
         valid: false,
         error: "Validasi Gagal: Tanggal dan berkas Offering Letter wajib dilengkapi oleh recruiter.",
@@ -196,9 +198,10 @@ export function validateStageGateTransition(
   // Stage 7: Medical Check-Up (MCU)
   if (currentStageId === "stage_7") {
     const mcu = sd.mcu;
+    const hasCandidateResult = Boolean(mcu?.candidateProof?.file);
     const hasDate = mcu && mcu.date;
-    const hasProof = mcu && (mcu.pengantarFile || mcu.hasilFile);
-    if (!hasDate || !hasProof) {
+    const hasProof = mcu && (mcu.pengantarFile || mcu.hasilFile || hasCandidateResult);
+    if (!hasCandidateResult && (!hasDate || !hasProof)) {
       return {
         valid: false,
         error: "Validasi Gagal: Tahap Medical Check-Up (MCU) belum lengkap. Tanggal pelaksanaan dan surat pengantar / hasil MCU wajib diunggah.",

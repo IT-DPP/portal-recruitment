@@ -24,6 +24,7 @@ export const JobOpeningSchema = z.object({
   requiresSkillTest: z.boolean().default(false),
   requiresBnsp: z.boolean().default(false),
   isPriority: z.boolean().default(false),
+  allowedEducations: z.array(z.string()).default([]),
 });
 
 export type JobOpeningInput = z.infer<typeof JobOpeningSchema>;

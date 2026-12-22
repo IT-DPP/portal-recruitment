@@ -106,6 +106,7 @@ export async function getExecutiveDashboardData() {
           publishedDate: true,
           tanggalMasuk: true,
           createdAt: true,
+          requiresSkillTest: true,
           timeline: {
             select: {
               id: true,
@@ -113,6 +114,9 @@ export async function getExecutiveDashboardData() {
               status: true,
               startDate: true,
               deadlineDate: true,
+            },
+            orderBy: {
+              stage: { orderIndex: "asc" },
             },
           },
         },
@@ -190,13 +194,15 @@ export async function getExecutiveDashboardData() {
         ? j.publishedDate.toISOString()
         : j.createdAt.toISOString(),
       tanggalMasuk: j.tanggalMasuk.toISOString(),
-      timeline: j.timeline.map((t) => ({
-        id: t.stageId,
-        stageId: t.stageId,
-        status: t.status,
-        startDate: t.startDate.toISOString(),
-        deadlineDate: t.deadlineDate.toISOString(),
-      })),
+      timeline: j.timeline
+        .filter((t) => j.requiresSkillTest !== false || t.stageId !== "stage_4")
+        .map((t) => ({
+          id: t.stageId,
+          stageId: t.stageId,
+          status: t.status,
+          startDate: t.startDate.toISOString(),
+          deadlineDate: t.deadlineDate.toISOString(),
+        })),
     }));
 
     // Map candidates dictionary

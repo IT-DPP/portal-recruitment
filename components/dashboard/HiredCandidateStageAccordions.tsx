@@ -1,29 +1,67 @@
 "use client";
 
 import React, { useState } from "react";
-import { 
-  ChevronDown, 
-  ChevronUp, 
-  CheckCircle, 
-  FileText, 
-  Calendar, 
-  Download, 
-  Eye, 
-  ShieldCheck, 
-  Award, 
-  UserCheck, 
-  HeartPulse, 
-  Briefcase, 
-  FolderCheck,
+import {
+  ChevronDown,
+  ChevronUp,
+  CheckCircle,
+  Calendar,
+  Download,
+  Eye,
+  ShieldCheck,
   ExternalLink,
-  Layers
+  AlertCircle,
 } from "lucide-react";
 import MultipleDocumentStoreWidget, { StoredDocument } from "./MultipleDocumentStoreWidget";
+import {
+  buildStageCompletionDateMap,
+  evaluateStageSla,
+  type HistoryLikeItem,
+  type TimelineStageItem,
+} from "@/lib/stage-sla";
+
+interface StageFileItem {
+  name?: string;
+  base64?: string;
+  fileUrl?: string;
+  url?: string;
+  objectKey?: string;
+  type?: string;
+}
+
+interface TestSkillProofItem {
+  title?: string;
+  file?: StageFileItem | null;
+}
+
+interface ApplicationOfferingContext {
+  offeringLetter?: {
+    candidateResponse?: {
+      status?: string;
+      signedAt?: string;
+      note?: string;
+      signedFile?: StageFileItem | null;
+    } | null;
+  } | null;
+  mcu?: {
+    candidateProof?: {
+      uploadedAt?: string;
+      notes?: string;
+      file?: StageFileItem | null;
+    } | null;
+  } | null;
+}
 
 interface HiredCandidateStageAccordionsProps {
-  application: any;
+  mode?: "hired" | "progress";
+  maxVisibleStage?: number;
+  currentStageLabel?: string;
+  application?: ApplicationOfferingContext | null;
+  jobTimeline?: TimelineStageItem[];
+  history?: HistoryLikeItem[];
   currentStageId?: string;
   requiresBnsp?: boolean;
+  requiresSkillTest?: boolean;
   // Stage 1: BNSP
   bnspData: {
     skema?: string;
@@ -31,47 +69,47 @@ interface HiredCandidateStageAccordionsProps {
     issueDate?: string;
     expiryDate?: string;
     isApproved?: boolean;
-    file?: any;
+    file?: StageFileItem | null;
   };
   // Stage 2: HR Interview
   hrInterviewData: {
     result?: string;
     date?: string;
     feedback?: string;
-    file?: any;
-    resultFile?: any;
+    file?: StageFileItem | null;
+    resultFile?: StageFileItem | null;
   };
   // Stage 3: Psikotes
   psikotesData: {
     result?: string;
     date?: string;
-    file?: any;
+    file?: StageFileItem | null;
   };
   // Stage 4: Test Skill
   testSkillData: {
     date?: string;
     videoLink?: string;
-    proofs?: any[];
-    resultFile?: any;
+    proofs?: TestSkillProofItem[];
+    resultFile?: StageFileItem | null;
   };
   // Stage 5: User Interview
   userInterviewData: {
     result?: string;
     date?: string;
     feedback?: string;
-    file?: any;
+    file?: StageFileItem | null;
   };
   // Stage 6: Offering Letter
   offeringData: {
     date?: string;
-    file?: any;
+    file?: StageFileItem | null;
   };
   // Stage 7: MCU
   mcuData: {
     date?: string;
-    pengantarFile?: any;
-    hasilFile?: any;
-    followUpFile?: any;
+    pengantarFile?: StageFileItem | null;
+    hasilFile?: StageFileItem | null;
+    followUpFile?: StageFileItem | null;
   };
   // Stages 8 & 9 Schedule Info
   trainingData?: {
@@ -95,19 +133,25 @@ interface HiredCandidateStageAccordionsProps {
   };
   onInductionDateSave?: (newDate: string) => void;
   // Stages 8, 9, 10 Document Stores
-  trainingDocs: StoredDocument[];
-  onTrainingDocsChange: (docs: StoredDocument[]) => void;
-  inductionDocs: StoredDocument[];
-  onInductionDocsChange: (docs: StoredDocument[]) => void;
-  pkwtDocs: StoredDocument[];
-  onPkwtDocsChange: (docs: StoredDocument[]) => void;
-  onPreviewFile: (file: { name: string; base64?: string; fileUrl?: string; type?: string }) => void;
+  trainingDocs?: StoredDocument[];
+  onTrainingDocsChange?: (docs: StoredDocument[]) => void;
+  inductionDocs?: StoredDocument[];
+  onInductionDocsChange?: (docs: StoredDocument[]) => void;
+  pkwtDocs?: StoredDocument[];
+  onPkwtDocsChange?: (docs: StoredDocument[]) => void;
+  onPreviewFile: (file: { name: string; url?: string; base64?: string; fileUrl?: string; type?: string }) => void;
 }
 
 export default function HiredCandidateStageAccordions({
+  mode = "hired",
+  maxVisibleStage,
+  currentStageLabel,
   application,
+  jobTimeline = [],
+  history = [],
   currentStageId,
   requiresBnsp = false,
+  requiresSkillTest = true,
   bnspData,
   hrInterviewData,
   psikotesData,
@@ -119,27 +163,76 @@ export default function HiredCandidateStageAccordions({
   onTrainingDateSave,
   inductionData,
   onInductionDateSave,
-  trainingDocs,
+  trainingDocs = [],
   onTrainingDocsChange,
-  inductionDocs,
+  inductionDocs = [],
   onInductionDocsChange,
-  pkwtDocs,
+  pkwtDocs = [],
   onPkwtDocsChange,
   onPreviewFile,
 }: HiredCandidateStageAccordionsProps) {
-  const [editTrainingDate, setEditTrainingDate] = useState(trainingData?.date || "");
-  const [editInductionDate, setEditInductionDate] = useState(inductionData?.date || "");
+  const isProgressMode = mode === "progress";
+  const hasTestSkillData = Boolean(
+    testSkillData?.date ||
+      testSkillData?.videoLink ||
+      testSkillData?.resultFile ||
+      (testSkillData?.proofs && testSkillData.proofs.some((p) => p?.file || p?.title)),
+  );
+  const showSkillTestStage = requiresSkillTest || hasTestSkillData;
+  const effectiveMaxStage = isProgressMode ? (maxVisibleStage ?? 0) : 10;
 
-  React.useEffect(() => {
-    setEditTrainingDate(trainingData?.date || "");
-  }, [trainingData?.date]);
+  const isStageVisible = (stageNum: number) => {
+    if (stageNum > effectiveMaxStage) return false;
+    if (stageNum === 4 && !showSkillTestStage) return false;
+    return true;
+  };
 
-  React.useEffect(() => {
-    setEditInductionDate(inductionData?.date || "");
-  }, [inductionData?.date]);
+  const visibleStageNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter(isStageVisible);
+  const getDisplayNumber = (stageNum: number) => {
+    const idx = visibleStageNumbers.indexOf(stageNum);
+    return idx === -1 ? stageNum : idx + 1;
+  };
+
+  const stageCompletionMap = buildStageCompletionDateMap(history);
+  const getStageSlaBadge = (stageKey: string) => {
+    const sla = evaluateStageSla({
+      stageId: stageKey,
+      timeline: jobTimeline,
+      isCurrent: currentStageId === stageKey,
+      completedAt: stageCompletionMap[stageKey] || null,
+    });
+    if (!sla.isOverdue) return null;
+    return (
+      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-red-50 text-red-700 border border-red-200 flex items-center gap-1">
+        <AlertCircle className="w-3 h-3" /> Overdue
+        {sla.overdueDays > 0 ? ` H+${sla.overdueDays}` : ""}
+      </span>
+    );
+  };
+
+  const [draftTrainingDate, setDraftTrainingDate] = useState<string | null>(null);
+  const [draftInductionDate, setDraftInductionDate] = useState<string | null>(null);
+
+  const editTrainingDate = draftTrainingDate ?? (trainingData?.date || "");
+  const editInductionDate = draftInductionDate ?? (inductionData?.date || "");
+
   // Determine which accordion should be open by default
   const [openStages, setOpenStages] = useState<Record<string, boolean>>(() => {
-    const initial: Record<string, boolean> = {
+    if (isProgressMode) {
+      return {
+        stage_1: false,
+        stage_2: false,
+        stage_3: false,
+        stage_4: false,
+        stage_5: false,
+        stage_6: false,
+        stage_7: false,
+        stage_8: false,
+        stage_9: false,
+        stage_10: false,
+      };
+    }
+    return {
       stage_1: false,
       stage_2: false,
       stage_3: false,
@@ -151,8 +244,11 @@ export default function HiredCandidateStageAccordions({
       stage_9: currentStageId === "stage_9",
       stage_10: true, // PKWT open by default as Hired stage
     };
-    return initial;
   });
+
+  if (visibleStageNumbers.length === 0) {
+    return null;
+  }
 
   const toggleStage = (stageKey: string) => {
     setOpenStages(prev => ({
@@ -191,15 +287,27 @@ export default function HiredCandidateStageAccordions({
     });
   };
 
-  const renderFileActionButtons = (file: any, label: string) => {
+  const renderFileActionButtons = (file: StageFileItem | null | undefined, label: string) => {
     if (!file) return <span className="text-xs text-slate-400 italic">Tidak ada berkas</span>;
-    const fileSrc = file.base64 || file.fileUrl;
+    const fileSrc =
+      file.base64 ||
+      file.fileUrl ||
+      file.url ||
+      (file.objectKey ? `/api/file?key=${encodeURIComponent(file.objectKey)}` : undefined);
     return (
       <div className="flex items-center gap-2 mt-1">
         <button
           type="button"
-          onClick={() => onPreviewFile({ name: label, base64: fileSrc, fileUrl: file.fileUrl, type: file.type })}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold transition-colors border border-blue-200"
+          onClick={() =>
+            onPreviewFile({
+              name: file.name || label,
+              url: fileSrc,
+              base64: file.base64 || fileSrc,
+              fileUrl: fileSrc,
+              type: file.type,
+            })
+          }
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-semibold transition-colors border border-blue-200 cursor-pointer"
         >
           <Eye className="w-3.5 h-3.5" /> Preview {label}
         </button>
@@ -218,6 +326,19 @@ export default function HiredCandidateStageAccordions({
     );
   };
 
+  const candidateOfferingResponse = application?.offeringLetter?.candidateResponse;
+  const candidateSignedOfferingFile = candidateOfferingResponse?.signedFile || null;
+  const effectiveOfferingFile = candidateSignedOfferingFile || offeringData.file || null;
+  const effectiveOfferingDate =
+    offeringData.date ||
+    (candidateOfferingResponse?.signedAt
+      ? new Date(candidateOfferingResponse.signedAt).toLocaleDateString("id-ID", {
+          day: "2-digit",
+          month: "long",
+          year: "numeric",
+        })
+      : "");
+
   return (
     <div className="space-y-4">
       {/* Top Banner & Accordion Controls */}
@@ -228,14 +349,29 @@ export default function HiredCandidateStageAccordions({
               <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-slate-900">Rekapitulasi Seluruh Tahapan Rekrutmen</h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-base font-bold text-slate-900">
+                  {isProgressMode
+                    ? "Track Record Tahapan Rekrutmen"
+                    : "Rekapitulasi Seluruh Tahapan Rekrutmen"}
+                </h3>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-emerald-100 text-emerald-800 border border-emerald-300">
-                  Hired Employee
+                  {isProgressMode
+                    ? `${visibleStageNumbers.length} Tahap Selesai`
+                    : "Hired Employee"}
                 </span>
               </div>
               <p className="text-xs text-slate-600 mt-0.5">
-                Kandidat dinyatakan <strong>HIRED</strong> pada Stage PKWT. Seluruh riwayat data tahapan seleksi (stage 1–9) tersimpan permanen beserta rekap dokumentasi onboarding.
+                {isProgressMode ? (
+                  <>
+                    Kandidat saat ini berada di tahap{" "}
+                    <strong>{currentStageLabel || currentStageId || "Seleksi"}</strong>. Seluruh riwayat hasil &amp; berkas tahapan sebelumnya tersimpan di bawah ini.
+                  </>
+                ) : (
+                  <>
+                    Kandidat dinyatakan <strong>HIRED</strong> pada Stage PKWT. Seluruh riwayat data tahapan seleksi (stage 1–9) tersimpan permanen beserta rekap dokumentasi onboarding.
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -244,14 +380,14 @@ export default function HiredCandidateStageAccordions({
             <button
               type="button"
               onClick={handleExpandAll}
-              className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-all shadow-xs"
+              className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-all shadow-xs cursor-pointer"
             >
               Buka Semua
             </button>
             <button
               type="button"
               onClick={handleCollapseAll}
-              className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-all shadow-xs"
+              className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-all shadow-xs cursor-pointer"
             >
               Tutup Semua
             </button>
@@ -260,6 +396,7 @@ export default function HiredCandidateStageAccordions({
       </div>
 
       {/* Accordion 1: CV Screening & BNSP */}
+      {isStageVisible(1) && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden transition-all">
         <button
           type="button"
@@ -268,7 +405,7 @@ export default function HiredCandidateStageAccordions({
         >
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">
-              1
+              {getDisplayNumber(1)}
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -279,9 +416,10 @@ export default function HiredCandidateStageAccordions({
               <p className="text-[11px] text-slate-500">Tahap Administrasi & Kelayakan Dokumen</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            {getStageSlaBadge("stage_1")}
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-              <CheckCircle className="w-3 h-3" /> {bnspData.isApproved ? "Approved" : "Verified"}
+              <CheckCircle className="w-3 h-3" /> Approved
             </span>
             {openStages.stage_1 ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
           </div>
@@ -318,8 +456,10 @@ export default function HiredCandidateStageAccordions({
           </div>
         )}
       </div>
+      )}
 
       {/* Accordion 2: HR Interview */}
+      {isStageVisible(2) && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden transition-all">
         <button
           type="button"
@@ -328,7 +468,7 @@ export default function HiredCandidateStageAccordions({
         >
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">
-              2
+              {getDisplayNumber(2)}
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -337,9 +477,10 @@ export default function HiredCandidateStageAccordions({
               <p className="text-[11px] text-slate-500">Wawancara Kompetensi & Budaya</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            {getStageSlaBadge("stage_2")}
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-              <CheckCircle className="w-3 h-3" /> {hrInterviewData.result || "Disetujui"}
+              <CheckCircle className="w-3 h-3" /> {hrInterviewData.result || "Lulus"}
             </span>
             {openStages.stage_2 ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
           </div>
@@ -376,8 +517,10 @@ export default function HiredCandidateStageAccordions({
           </div>
         )}
       </div>
+      )}
 
       {/* Accordion 3: Psikotes */}
+      {isStageVisible(3) && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden transition-all">
         <button
           type="button"
@@ -386,7 +529,7 @@ export default function HiredCandidateStageAccordions({
         >
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">
-              3
+              {getDisplayNumber(3)}
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -395,7 +538,8 @@ export default function HiredCandidateStageAccordions({
               <p className="text-[11px] text-slate-500">Evaluasi Psikologis & Kepribadian</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            {getStageSlaBadge("stage_3")}
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
               <CheckCircle className="w-3 h-3" /> {psikotesData.result || "Disarankan"}
             </span>
@@ -420,8 +564,10 @@ export default function HiredCandidateStageAccordions({
           </div>
         )}
       </div>
+      )}
 
       {/* Accordion 4: Technical Test */}
+      {isStageVisible(4) && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden transition-all">
         <button
           type="button"
@@ -430,7 +576,7 @@ export default function HiredCandidateStageAccordions({
         >
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">
-              4
+              {getDisplayNumber(4)}
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -439,7 +585,8 @@ export default function HiredCandidateStageAccordions({
               <p className="text-[11px] text-slate-500">Uji Keahlian & Praktik Lapangan</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            {getStageSlaBadge("stage_4")}
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
               <CheckCircle className="w-3 h-3" /> Lulus
             </span>
@@ -484,8 +631,10 @@ export default function HiredCandidateStageAccordions({
           </div>
         )}
       </div>
+      )}
 
       {/* Accordion 5: User Interview */}
+      {isStageVisible(5) && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden transition-all">
         <button
           type="button"
@@ -494,7 +643,7 @@ export default function HiredCandidateStageAccordions({
         >
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">
-              5
+              {getDisplayNumber(5)}
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -503,9 +652,10 @@ export default function HiredCandidateStageAccordions({
               <p className="text-[11px] text-slate-500">Wawancara dengan User / Departemen Terkait</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            {getStageSlaBadge("stage_5")}
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-              <CheckCircle className="w-3 h-3" /> {userInterviewData.result || "Disetujui User"}
+              <CheckCircle className="w-3 h-3" /> {userInterviewData.result || "Lulus"}
             </span>
             {openStages.stage_5 ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
           </div>
@@ -536,8 +686,10 @@ export default function HiredCandidateStageAccordions({
           </div>
         )}
       </div>
+      )}
 
       {/* Accordion 6: Offering Letter */}
+      {isStageVisible(6) && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden transition-all">
         <button
           type="button"
@@ -546,7 +698,7 @@ export default function HiredCandidateStageAccordions({
         >
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">
-              6
+              {getDisplayNumber(6)}
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -555,7 +707,8 @@ export default function HiredCandidateStageAccordions({
               <p className="text-[11px] text-slate-500">Penawaran Kontrak & Kompensasi</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            {getStageSlaBadge("stage_6")}
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
               <CheckCircle className="w-3 h-3" /> Signed & Accepted
             </span>
@@ -564,20 +717,36 @@ export default function HiredCandidateStageAccordions({
         </button>
 
         {openStages.stage_6 && (
-          <div className="p-5 border-t border-slate-100 bg-slate-50/40 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-            <div>
-              <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Tanggal Penandatanganan Offering</p>
-              <p className="font-semibold text-slate-900 mt-0.5">{offeringData.date || "-"}</p>
+          <div className="p-5 border-t border-slate-100 bg-slate-50/40 space-y-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Tanggal Penandatanganan Offering</p>
+                <p className="font-semibold text-slate-900 mt-0.5">{effectiveOfferingDate || "-"}</p>
+              </div>
+              <div>
+                <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">
+                  {candidateSignedOfferingFile
+                    ? "Berkas Signed OL (Kandidat)"
+                    : "Berkas Offering Letter"}
+                </p>
+                {renderFileActionButtons(effectiveOfferingFile, "Offering Letter Signed")}
+              </div>
             </div>
-            <div>
-              <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Berkas Offering Letter</p>
-              {renderFileActionButtons(offeringData.file, "Offering Letter Signed")}
-            </div>
+            {candidateOfferingResponse?.note && (
+              <div>
+                <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Catatan Kandidat</p>
+                <p className="text-slate-800 bg-white p-3 rounded-xl border border-slate-200 mt-1 whitespace-pre-wrap">
+                  {candidateOfferingResponse.note}
+                </p>
+              </div>
+            )}
           </div>
         )}
       </div>
+      )}
 
       {/* Accordion 7: Medical Check-Up (MCU) */}
+      {isStageVisible(7) && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden transition-all">
         <button
           type="button"
@@ -586,7 +755,7 @@ export default function HiredCandidateStageAccordions({
         >
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">
-              7
+              {getDisplayNumber(7)}
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -595,7 +764,8 @@ export default function HiredCandidateStageAccordions({
               <p className="text-[11px] text-slate-500">Pemeriksaan Kesehatan Fisik & Laboratorium</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            {getStageSlaBadge("stage_7")}
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
               <CheckCircle className="w-3 h-3" /> FIT TO WORK
             </span>
@@ -623,7 +793,10 @@ export default function HiredCandidateStageAccordions({
               </div>
               <div>
                 <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Hasil Lab MCU</p>
-                {renderFileActionButtons(mcuData.hasilFile, "Hasil Lab MCU")}
+                {renderFileActionButtons(
+                  application?.mcu?.candidateProof?.file || mcuData.hasilFile,
+                  "Hasil MCU",
+                )}
               </div>
               <div>
                 <p className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Follow-Up MCU (Jika Ada)</p>
@@ -633,8 +806,10 @@ export default function HiredCandidateStageAccordions({
           </div>
         )}
       </div>
+      )}
 
       {/* Accordion 8: Training (Post-MCU Recap Store) */}
+      {isStageVisible(8) && (
       <div className={`bg-white rounded-2xl border shadow-xs overflow-hidden transition-all ${currentStageId === "stage_8" ? "border-primary ring-2 ring-primary/20" : "border-slate-200"}`}>
         <button
           type="button"
@@ -642,8 +817,8 @@ export default function HiredCandidateStageAccordions({
           className="w-full p-4 flex items-center justify-between bg-white hover:bg-slate-50/80 transition-colors text-left"
         >
           <div className="flex items-center gap-3">
-            <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${currentStageId === "stage_8" ? "bg-primary text-white" : "bg-blue-100 text-blue-700"}`}>
-              8
+            <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${currentStageId === "stage_8" ? "bg-primary text-white" : isProgressMode ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700"}`}>
+              {getDisplayNumber(8)}
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -674,17 +849,20 @@ export default function HiredCandidateStageAccordions({
                   <p className="font-bold text-slate-600 uppercase tracking-wider text-[10px] flex items-center gap-1.5 mb-1.5">
                     <Calendar className="w-3.5 h-3.5 text-primary" /> Tanggal Pelaksanaan Training
                   </p>
-                  {onTrainingDateSave ? (
+                  {onTrainingDateSave && !isProgressMode ? (
                     <div className="flex items-center gap-2">
                       <input
                         type="date"
                         value={editTrainingDate}
-                        onChange={(e) => setEditTrainingDate(e.target.value)}
+                        onChange={(e) => setDraftTrainingDate(e.target.value)}
                         className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                       />
                       <button
                         type="button"
-                        onClick={() => onTrainingDateSave(editTrainingDate)}
+                        onClick={() => {
+                          onTrainingDateSave(editTrainingDate);
+                          setDraftTrainingDate(null);
+                        }}
                         disabled={!editTrainingDate || editTrainingDate === (trainingData?.date || "")}
                         className="px-3.5 py-2 bg-primary hover:bg-primary-container text-white text-xs font-bold rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                       >
@@ -736,14 +914,17 @@ export default function HiredCandidateStageAccordions({
               stageNumber={8}
               stageName="Training"
               documents={trainingDocs}
-              onDocumentsChange={onTrainingDocsChange}
+              onDocumentsChange={onTrainingDocsChange || (() => {})}
               onPreviewFile={onPreviewFile}
+              readOnly={isProgressMode || !onTrainingDocsChange}
             />
           </div>
         )}
       </div>
+      )}
 
       {/* Accordion 9: Induction (Post-MCU Recap Store) */}
+      {isStageVisible(9) && (
       <div className={`bg-white rounded-2xl border shadow-xs overflow-hidden transition-all ${currentStageId === "stage_9" ? "border-primary ring-2 ring-primary/20" : "border-slate-200"}`}>
         <button
           type="button"
@@ -751,8 +932,8 @@ export default function HiredCandidateStageAccordions({
           className="w-full p-4 flex items-center justify-between bg-white hover:bg-slate-50/80 transition-colors text-left"
         >
           <div className="flex items-center gap-3">
-            <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${currentStageId === "stage_9" ? "bg-primary text-white" : "bg-blue-100 text-blue-700"}`}>
-              9
+            <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${currentStageId === "stage_9" ? "bg-primary text-white" : isProgressMode ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700"}`}>
+              {getDisplayNumber(9)}
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -783,17 +964,20 @@ export default function HiredCandidateStageAccordions({
                   <p className="font-bold text-slate-600 uppercase tracking-wider text-[10px] flex items-center gap-1.5 mb-1.5">
                     <Calendar className="w-3.5 h-3.5 text-primary" /> Tanggal Pelaksanaan Induksi
                   </p>
-                  {onInductionDateSave ? (
+                  {onInductionDateSave && !isProgressMode ? (
                     <div className="flex items-center gap-2">
                       <input
                         type="date"
                         value={editInductionDate}
-                        onChange={(e) => setEditInductionDate(e.target.value)}
+                        onChange={(e) => setDraftInductionDate(e.target.value)}
                         className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                       />
                       <button
                         type="button"
-                        onClick={() => onInductionDateSave(editInductionDate)}
+                        onClick={() => {
+                          onInductionDateSave(editInductionDate);
+                          setDraftInductionDate(null);
+                        }}
                         disabled={!editInductionDate || editInductionDate === (inductionData?.date || "")}
                         className="px-3.5 py-2 bg-primary hover:bg-primary-container text-white text-xs font-bold rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                       >
@@ -845,14 +1029,17 @@ export default function HiredCandidateStageAccordions({
               stageNumber={9}
               stageName="Induction"
               documents={inductionDocs}
-              onDocumentsChange={onInductionDocsChange}
+              onDocumentsChange={onInductionDocsChange || (() => {})}
               onPreviewFile={onPreviewFile}
+              readOnly={isProgressMode || !onInductionDocsChange}
             />
           </div>
         )}
       </div>
+      )}
 
       {/* Accordion 10: PKWT - THE HIRED GATE */}
+      {isStageVisible(10) && (
       <div className="bg-white rounded-2xl border-2 border-emerald-300 shadow-sm overflow-hidden transition-all">
         <button
           type="button"
@@ -861,7 +1048,7 @@ export default function HiredCandidateStageAccordions({
         >
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
-              10
+              {getDisplayNumber(10)}
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -890,12 +1077,14 @@ export default function HiredCandidateStageAccordions({
               stageNumber={10}
               stageName="PKWT"
               documents={pkwtDocs}
-              onDocumentsChange={onPkwtDocsChange}
+              onDocumentsChange={onPkwtDocsChange || (() => {})}
               onPreviewFile={onPreviewFile}
+              readOnly={isProgressMode || !onPkwtDocsChange}
             />
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

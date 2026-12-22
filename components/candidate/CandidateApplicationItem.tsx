@@ -19,6 +19,7 @@ import OfferingActionCard from "./OfferingActionCard";
 import McuActionCard from "./McuActionCard";
 import InterviewActionCard from "./InterviewActionCard";
 import ApplicationMessageFeed from "./ApplicationMessageFeed";
+import MoveProposalActionCard from "./MoveProposalActionCard";
 
 interface CandidateApplicationItemProps {
   app: any;
@@ -248,13 +249,19 @@ export default function CandidateApplicationItem({ app }: CandidateApplicationIt
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* LEFT COLUMN: Dynamic Stage Action Card OR Stage Status Overview */}
             <div className="lg:col-span-7 space-y-6">
+              {stageData.moveProposal && (
+                <MoveProposalActionCard
+                  applicationId={app.id}
+                  moveProposalData={stageData.moveProposal}
+                />
+              )}
+
               {isOfferingStage && (
                 <OfferingActionCard
                   applicationId={app.id}
                   jobId={job.id}
                   offeringData={stageData.offeringLetter}
                   currentStageName={displayStageName}
-                  moveProposalData={stageData.moveProposal}
                 />
               )}
 

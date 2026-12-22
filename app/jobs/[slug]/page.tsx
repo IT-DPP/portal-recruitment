@@ -16,9 +16,11 @@ import {
   Users,
   LogIn,
   HardHat,
+  GraduationCap,
 } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import LandingFooter from "@/components/landing/LandingFooter";
+import { formatAllowedEducations } from "@/lib/education-qualification";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -89,6 +91,12 @@ export default async function PublicJobDetailPage({ params }: { params: Promise<
               <span className="inline-block px-3 py-1 bg-zinc-100 text-zinc-800 border border-zinc-200 text-xs font-bold uppercase tracking-wider rounded-full">
                 {job.statusPermintaan || "Labor Supply"}
               </span>
+              {Array.isArray(job.allowedEducations) && job.allowedEducations.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-indigo-50 text-indigo-800 border border-indigo-200 text-xs font-bold rounded-full">
+                  <GraduationCap className="w-3.5 h-3.5 text-indigo-600" />
+                  Pendidikan: {formatAllowedEducations(job.allowedEducations)}
+                </span>
+              )}
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0A2540] mb-4">{title}</h1>
