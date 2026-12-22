@@ -40,6 +40,18 @@ function calcOverdueCalendarDays(referenceDate: Date, deadline: Date): number {
   return Math.max(0, Math.round((refDay.getTime() - dlDay.getTime()) / MS_PER_DAY));
 }
 
+function toValidDate(value: unknown): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  if (typeof value === "string" || typeof value === "number") {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  return null;
+}
+
 /**
  * Given chronologically sorted application history entries, maps each stageId
  * to the timestamp when the candidate moved OUT of that stage (i.e. entered the next stage).
@@ -49,20 +61,25 @@ export function buildStageCompletionDateMap(
 ): Record<string, string> {
   if (!Array.isArray(history) || history.length === 0) return {};
 
-  const sorted = [...history].sort(
-    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
-  );
+  const sorted = [...history].sort((a, b) => {
+    const tA = toValidDate(a?.date)?.getTime() ?? 0;
+    const tB = toValidDate(b?.date)?.getTime() ?? 0;
+    return tA - tB;
+  });
 
   const completionMap: Record<string, string> = {};
   for (let i = 0; i < sorted.length; i++) {
     const curr = sorted[i];
-    if (!curr.stageId) continue;
+    if (!curr?.stageId) continue;
 
     // Find the first subsequent entry belonging to a different stage
     for (let j = i + 1; j < sorted.length; j++) {
       const next = sorted[j];
-      if (next.stageId && next.stageId !== curr.stageId) {
-        completionMap[curr.stageId] = new Date(next.date).toISOString();
+      if (next?.stageId && next.stageId !== curr.stageId) {
+        const parsedNext = toValidDate(next.date);
+        if (parsedNext) {
+          completionMap[curr.stageId] = parsedNext.toISOString();
+        }
         break;
       }
     }
@@ -100,8 +117,8 @@ export function evaluateStageSla(params: {
     return { isOverdue: false, deadlineDate: null, overdueDays: 0 };
   }
 
-  const deadline = new Date(tl.deadlineDate);
-  if (Number.isNaN(deadline.getTime())) {
+  const deadline = toValidDate(tl.deadlineDate);
+  if (!deadline) {
     return { isOverdue: false, deadlineDate: null, overdueDays: 0 };
   }
 
@@ -120,15 +137,13 @@ export function evaluateStageSla(params: {
   }
 
   // Completed / past stage
-  if (completedAt) {
-    const completedDate = new Date(completedAt);
-    if (!Number.isNaN(completedDate.getTime()) && completedDate.getTime() > deadline.getTime()) {
-      return {
-        isOverdue: true,
-        deadlineDate: deadlineIso,
-        overdueDays: calcOverdueCalendarDays(completedDate, deadline),
-      };
-    }
+  const completedDate = toValidDate(completedAt);
+  if (completedDate && completedDate.getTime() > deadline.getTime()) {
+    return {
+      isOverdue: true,
+      deadlineDate: deadlineIso,
+      overdueDays: calcOverdueCalendarDays(completedDate, deadline),
+    };
   }
 
   if (statusIsOverdue) {

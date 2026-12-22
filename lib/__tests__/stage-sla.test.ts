@@ -77,3 +77,15 @@ test("Stage SLA — detects overdue on both active stage and completed-late stag
   assert.equal(s3After.isOverdue, true);
   assert.equal(s3After.overdueDays, 3);
 });
+
+test("Stage SLA — safely ignores invalid or non-date values without throwing RangeError", () => {
+  const brokenHistory = [
+    { stageId: "stage_1", stageName: "CV Screening", date: {} as unknown as string },
+    { stageId: "stage_2", stageName: "Interview HR", date: "invalid-date" },
+    { stageId: "stage_3", stageName: "Psikotes", date: "2026-12-22T02:00:00.000Z" },
+  ];
+
+  const completionMap = buildStageCompletionDateMap(brokenHistory);
+  assert.equal(completionMap.stage_1, undefined);
+  assert.equal(completionMap.stage_2, "2026-12-22T02:00:00.000Z");
+});

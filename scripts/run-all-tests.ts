@@ -10,4 +10,5 @@ import "../lib/__tests__/slug.test";
 import "../lib/__tests__/education-qualification.test";
 import "../lib/__tests__/job-registration.test";
 import "../lib/__tests__/stage-sla.test";
+import "../lib/__tests__/candidate-zip-docs.test";
 
