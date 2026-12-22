@@ -5188,16 +5188,16 @@ export default function AdvancedDocumentVerificationPage({
                 disabled={isDownloadingZip}
                 className="w-full px-5 py-3 border border-blue-500 text-blue-700 bg-blue-50 hover:bg-blue-100 font-semibold rounded-lg text-sm transition-colors flex items-center justify-between shadow-sm disabled:opacity-50"
               >
-                <span className="flex items-center gap-2">
+                <span className="flex items-center gap-2 whitespace-nowrap">
                   <Download
-                    className={`w-5 h-5 text-blue-600 ${isDownloadingZip ? "animate-bounce" : ""}`}
+                    className={`w-5 h-5 text-blue-600 shrink-0 ${isDownloadingZip ? "animate-bounce" : ""}`}
                   />
                   {isDownloadingZip
                     ? "Mengunduh Berkas ZIP..."
-                    : "Unduh Semua Dokumen (.ZIP)"}
+                    : "Unduh Dokumen (.ZIP)"}
                 </span>
-                <span className="text-[11px] font-medium text-blue-600/90 bg-white/80 border border-blue-200 px-2 py-0.5 rounded shadow-2xs">
-                  Profil & CV Screening – PKWT
+                <span className="text-[11px] font-medium text-blue-600/90 bg-white/80 border border-blue-200 px-2 py-0.5 rounded shadow-2xs whitespace-nowrap">
+                  Profil – PKWT
                 </span>
               </button>
               <button
