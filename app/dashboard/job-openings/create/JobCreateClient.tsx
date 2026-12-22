@@ -8,6 +8,12 @@ import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { createJobOpening } from "@/app/actions/job";
+import { EDUCATION_QUALIFICATION_OPTIONS } from "@/lib/education-qualification";
+import {
+  formatJobRegistrationNumber,
+  JOB_REGISTRATION_PREFIXES,
+  type JobRegistrationPrefix,
+} from "@/lib/job-registration";
 import { MasterCustomer, MasterProvince, MasterCity, MasterSite, MasterPosition, MasterDepartment } from "@prisma/client";
 
 interface JobCreateClientProps {
@@ -21,6 +27,7 @@ interface JobCreateClientProps {
   })[];
   positions: MasterPosition[];
   departments: MasterDepartment[];
+  initialNextSequences?: Record<JobRegistrationPrefix, number>;
 }
 
 export default function JobCreateClient({
@@ -30,32 +37,79 @@ export default function JobCreateClient({
   sites,
   positions,
   departments,
+  initialNextSequences = { D1: 1, D0: 1 },
 }: JobCreateClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [registrationPrefix, setRegistrationPrefix] =
+    useState<JobRegistrationPrefix>("D1");
 
-  const [formData, setFormData] = useState({
-    noRegistrasi: "",
-    customerId: "",
-    tanggalMasuk: new Date(),
-    jumlahPermintaan: "",
-    positionId: "",
-    positionName: "",
-    departmentId: "",
-    departmentName: "",
-    provinceId: "",
-    siteId: "",
-    statusPermintaan: "",
-    noFormB1: "",
-    cityId: "",
-    district: "",
-    deskripsi: "",
-    kualifikasi: "",
-    benefit: "",
-    requiresSkillTest: false,
-    requiresBnsp: false,
-    isPriority: false,
+  const [formData, setFormData] = useState(() => {
+    const today = new Date();
+    return {
+      noRegistrasi: formatJobRegistrationNumber(
+        "D1",
+        initialNextSequences.D1 ?? 1,
+        today,
+      ),
+      customerId: "",
+      tanggalMasuk: today,
+      jumlahPermintaan: "",
+      positionId: "",
+      positionName: "",
+      departmentId: "",
+      departmentName: "",
+      provinceId: "",
+      siteId: "",
+      statusPermintaan: "",
+      noFormB1: "",
+      cityId: "",
+      district: "",
+      deskripsi: "",
+      kualifikasi: "",
+      benefit: "",
+      requiresSkillTest: false,
+      requiresBnsp: false,
+      isPriority: false,
+      allowedEducations: [] as string[],
+    };
   });
+
+  const handleRegistrationPrefixChange = (nextPrefix: JobRegistrationPrefix) => {
+    setRegistrationPrefix(nextPrefix);
+    setFormData((prev) => ({
+      ...prev,
+      noRegistrasi: formatJobRegistrationNumber(
+        nextPrefix,
+        initialNextSequences[nextPrefix] ?? 1,
+        prev.tanggalMasuk || new Date(),
+      ),
+    }));
+  };
+
+  const handleToggleEducation = (eduValue: string) => {
+    setFormData((prev) => {
+      const exists = prev.allowedEducations.includes(eduValue);
+      return {
+        ...prev,
+        allowedEducations: exists
+          ? prev.allowedEducations.filter((item) => item !== eduValue)
+          : [...prev.allowedEducations, eduValue],
+      };
+    });
+  };
+
+  const allEducationsSelected =
+    formData.allowedEducations.length === EDUCATION_QUALIFICATION_OPTIONS.length;
+
+  const handleToggleAllEducations = () => {
+    setFormData((prev) => ({
+      ...prev,
+      allowedEducations: allEducationsSelected
+        ? []
+        : EDUCATION_QUALIFICATION_OPTIONS.map((opt) => opt.value),
+    }));
+  };
 
   const [filteredCities, setFilteredCities] = useState<MasterCity[]>([]);
   const [filteredSites, setFilteredSites] = useState<(MasterSite & { customer?: MasterCustomer | null; province?: MasterProvince | null; city?: MasterCity | null })[]>([]);
@@ -195,6 +249,11 @@ export default function JobCreateClient({
       setErrorMsg("Jumlah permintaan kandidat harus berupa angka lebih dari 0.");
       return;
     }
+
+    if (formData.allowedEducations.length === 0) {
+      setErrorMsg("Pilih minimal 1 kualifikasi pendidikan yang dapat melamar.");
+      return;
+    }
     
     startTransition(async () => {
       const isNewPosition = !positionOptions.some(opt => opt.value === formData.positionId);
@@ -273,7 +332,27 @@ export default function JobCreateClient({
                 </label>
                 <DatePicker
                   selected={formData.tanggalMasuk}
-                  onChange={(date: Date | null) => setFormData({ ...formData, tanggalMasuk: date || new Date() })}
+                  onChange={(date: Date | null) => {
+                    const nextDate = date || new Date();
+                    setFormData((prev) => {
+                      const isAutoFormat = /^(D1|D0)\/\d+\/DPP\//i.test(
+                        prev.noRegistrasi.trim(),
+                      );
+                      return {
+                        ...prev,
+                        tanggalMasuk: nextDate,
+                        ...(isAutoFormat
+                          ? {
+                              noRegistrasi: formatJobRegistrationNumber(
+                                registrationPrefix,
+                                initialNextSequences[registrationPrefix] ?? 1,
+                                nextDate,
+                              ),
+                            }
+                          : {}),
+                      };
+                    });
+                  }}
                   dateFormat="dd/MM/yyyy"
                   disabled={isPending}
                   className="w-full px-3 py-2 border border-outline-variant rounded text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary text-black bg-white disabled:bg-gray-100"
@@ -380,9 +459,73 @@ export default function JobCreateClient({
                   placeholder="Nomor referensi form B1"
                 />
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  Kode Registrasi <span className="text-status-error">*</span>
+                </label>
+                <select
+                  required
+                  value={registrationPrefix}
+                  onChange={(e) =>
+                    handleRegistrationPrefixChange(
+                      e.target.value as JobRegistrationPrefix,
+                    )
+                  }
+                  disabled={isPending}
+                  className="w-full px-3 py-2 border border-outline-variant rounded text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary text-black bg-white disabled:bg-gray-100"
+                >
+                  {JOB_REGISTRATION_PREFIXES.map((code) => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="flex flex-col gap-3 mt-6 border p-4 rounded-lg bg-surface-container-lowest">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-outline-variant/60">
+                <div>
+                  <span className="text-sm font-bold text-on-surface">
+                    Kualifikasi Pendidikan yang Dapat Melamar <span className="text-status-error">*</span>
+                  </span>
+                  <p className="text-xs text-on-surface-variant mt-0.5">
+                    Pelamar dengan jenjang pendidikan yang diceklis dapat melamar; yang tidak diceklis tidak dapat melamar.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleAllEducations}
+                  disabled={isPending}
+                  className="text-xs font-semibold text-primary hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  {allEducationsSelected ? "Hapus Semua" : "Pilih Semua"}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-1">
+                {EDUCATION_QUALIFICATION_OPTIONS.map((edu) => (
+                  <label
+                    key={edu.value}
+                    className="flex items-center cursor-pointer group w-fit"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={formData.allowedEducations.includes(edu.value)}
+                      onChange={() => handleToggleEducation(edu.value)}
+                      disabled={isPending}
+                      className="w-4 h-4 text-primary rounded border-outline-variant focus:ring-primary bg-white"
+                    />
+                    <span className="ml-2 text-sm font-semibold text-on-surface group-hover:text-primary transition-colors">
+                      {edu.label}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 mt-4 border p-4 rounded-lg bg-surface-container-lowest">
               <label className="flex items-center cursor-pointer group w-fit">
                 <input
                   type="checkbox"

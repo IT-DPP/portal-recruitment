@@ -29,7 +29,10 @@ export async function getCandidateProfile() {
             currentStage: true,
             job: {
               include: {
-                timeline: true,
+                timeline: {
+                  include: { stage: true },
+                  orderBy: { stage: { orderIndex: "asc" } },
+                },
                 position: true,
                 department: true,
                 customer: true,
@@ -167,6 +170,78 @@ export async function saveCandidateProfile(data: any, isDraft: boolean) {
       return { success: false, error: "Nomor Kartu Keluarga (KK) wajib diisi dengan tepat 16 digit angka." }
     }
 
+    // Validasi No Telepon (WhatsApp) & No Telepon Darurat: 11-13 digit angka
+    const cleanWhatsapp = typeof data.whatsapp === "string" ? data.whatsapp.trim() : ""
+    const cleanEmergency = typeof data.emergencyContact === "string" ? data.emergencyContact.trim() : ""
+
+    if (cleanWhatsapp.length > 0) {
+      if (!/^\d{11,13}$/.test(cleanWhatsapp)) {
+        return { success: false, error: "No Telepon (WhatsApp) harus terdiri dari 11 hingga 13 digit angka." }
+      }
+    } else if (!isDraft) {
+      return { success: false, error: "No Telepon (WhatsApp) wajib diisi dengan 11 hingga 13 digit angka." }
+    }
+
+    if (cleanEmergency.length > 0) {
+      if (!/^\d{11,13}$/.test(cleanEmergency)) {
+        return { success: false, error: "No Telepon Darurat harus terdiri dari 11 hingga 13 digit angka." }
+      }
+    } else if (!isDraft) {
+      return { success: false, error: "No Telepon Darurat wajib diisi dengan 11 hingga 13 digit angka." }
+    }
+
+    if (!isDraft) {
+      const missingFields: string[] = []
+      if (!data.fullName || !String(data.fullName).trim()) missingFields.push("Nama Lengkap")
+      if (!data.birthPlace || !String(data.birthPlace).trim()) missingFields.push("Tempat Lahir")
+      if (!data.birthDate) missingFields.push("Tanggal Lahir")
+      if (!data.gender || !String(data.gender).trim()) missingFields.push("Gender")
+      if (!data.religion || !String(data.religion).trim()) missingFields.push("Agama")
+      if (!data.maritalStatus || !String(data.maritalStatus).trim()) missingFields.push("Status Pernikahan")
+      if (!data.domicileAddress || !String(data.domicileAddress).trim()) missingFields.push("Alamat Domisili")
+      if (!data.currentAddress || !String(data.currentAddress).trim()) missingFields.push("Alamat Saat Ini")
+      if (!provinceId) missingFields.push("Provinsi")
+      if (!cityId) missingFields.push("Kota / Kabupaten")
+      if (!data.educationType || !String(data.educationType).trim()) missingFields.push("Jenis Pendidikan Terakhir")
+      if (!data.latestEducation || !String(data.latestEducation).trim()) missingFields.push("Tingkat Pendidikan")
+      if (!data.educationInstitution || !String(data.educationInstitution).trim()) missingFields.push("Nama Institusi Pendidikan")
+
+      const existingProfileDocs = await prisma.candidateDocument.findMany({
+        where: { candidateProfile: { userId } },
+        select: { documentType: true, fileUrl: true, objectKey: true },
+      })
+
+      const requiredDocs: Array<{ key: string; label: string; aliases: string[] }> = [
+        { key: "fileCv", label: "Curriculum Vitae (CV)", aliases: ["cv"] },
+        { key: "fileIjazah", label: "Ijazah Terakhir", aliases: ["ijazah"] },
+        { key: "fileKtp", label: "Kartu Tanda Penduduk (KTP)", aliases: ["ktp"] },
+        { key: "fileKk", label: "Kartu Keluarga (KK)", aliases: ["kk", "kartu keluarga"] },
+        { key: "filePhoto", label: "Pas Photo", aliases: ["photo", "pas foto"] },
+      ]
+
+      for (const reqDoc of requiredDocs) {
+        const incoming = data[reqDoc.key]
+        const hasIncoming = Boolean(
+          incoming && (incoming.objectKey || incoming.fileUrl || incoming.base64)
+        )
+        const hasExisting = existingProfileDocs.some(
+          (d) =>
+            reqDoc.aliases.includes((d.documentType || "").toLowerCase()) &&
+            Boolean(d.objectKey || d.fileUrl)
+        )
+        if (!hasIncoming && !hasExisting) {
+          missingFields.push(reqDoc.label)
+        }
+      }
+
+      if (missingFields.length > 0) {
+        return {
+          success: false,
+          error: `Harap lengkapi seluruh data dan dokumen wajib terlebih dahulu: ${missingFields.join(", ")}.`,
+        }
+      }
+    }
+
     // Upsert CandidateProfile
     const profile = await prisma.candidateProfile.upsert({
       where: { userId },
@@ -190,7 +265,7 @@ export async function saveCandidateProfile(data: any, isDraft: boolean) {
         trainingCenterName: data.trainingCenter || null,
         provinceId: provinceId || null,
         cityId: cityId || null,
-        isProfileCompleted: !isDraft,
+        ...(isDraft ? {} : { isProfileCompleted: true }),
       },
       create: {
         userId,

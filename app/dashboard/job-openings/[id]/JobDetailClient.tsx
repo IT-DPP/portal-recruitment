@@ -89,15 +89,17 @@ export default function JobDetailClient({
     }
     // Convert DB timeline to prototype shape if they exist
     if (initialJob.timeline && initialJob.timeline.length > 0) {
-      let formattedTimeline = initialJob.timeline.map((t: any) => ({
-        id: t.stage.id,
-        title: t.stage.name,
-        status: t.status,
-        startDate: t.startDate,
-        deadlineDate: t.deadlineDate,
-        completionDate: t.completionDate,
-        overdueNotes: t.overdueNotes
-      }));
+      let formattedTimeline = [...initialJob.timeline]
+        .sort((a: any, b: any) => (a.stage?.orderIndex ?? 0) - (b.stage?.orderIndex ?? 0))
+        .map((t: any) => ({
+          id: t.stage.id,
+          title: t.stage.name,
+          status: t.status,
+          startDate: t.startDate,
+          deadlineDate: t.deadlineDate,
+          completionDate: t.completionDate,
+          overdueNotes: t.overdueNotes
+        }));
 
       // Filter out Test Skill / Technical Test stage if the job does not require it
       if (!initialJob.requiresSkillTest) {
@@ -253,10 +255,19 @@ export default function JobDetailClient({
         true,
       )
     ) {
-      const jobs = JSON.parse(localStorage.getItem("ugz_jobs") || "[]");
-      const filtered = jobs.filter((j: any) => j.id !== job.id);
-      localStorage.setItem("ugz_jobs", JSON.stringify(filtered));
-      router.push("/dashboard/job-openings");
+      try {
+        const { deleteJobOpening } = await import("@/app/actions/job");
+        const res = await deleteJobOpening(job.id);
+        if (res.success) {
+          modal.alert("Berhasil", "Lowongan berhasil dihapus dari sistem.");
+          router.push("/dashboard/job-openings");
+          router.refresh();
+        } else {
+          modal.alert("Error", res.error || "Gagal menghapus lowongan.");
+        }
+      } catch (e) {
+        modal.alert("Error", "Terjadi kesalahan sistem saat menghapus lowongan.");
+      }
     }
   };
 
@@ -578,6 +589,25 @@ export default function JobDetailClient({
                     "Tidak"
                   )}
                 </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-on-surface-variant mb-1">
+                  Kualifikasi Pendidikan
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {Array.isArray(job.allowedEducations) && job.allowedEducations.length > 0 ? (
+                    job.allowedEducations.map((edu: string) => (
+                      <span
+                        key={edu}
+                        className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded text-[11px] font-bold border border-indigo-200"
+                      >
+                        {edu}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="font-medium text-black text-sm">Semua Jenjang Pendidikan</span>
+                  )}
+                </div>
               </div>
             </div>
           </div>

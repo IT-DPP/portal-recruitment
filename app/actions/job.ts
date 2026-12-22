@@ -10,6 +10,15 @@ import { recordAuditLog } from "@/lib/audit-log";
 import { encryptField, decryptField, hashField, normalizeCandidateProfile } from "@/lib/crypto";
 import { validateStageGateTransition } from "@/lib/stage-gate-validation";
 import { isJobQuotaFulfilled, getJobRequiredQuota, isApplicationLockedByClosedJob } from "@/lib/job-fulfillment";
+import {
+  normalizeAllowedEducations,
+  isCandidateEducationEligible,
+  formatAllowedEducations,
+} from "@/lib/education-qualification";
+import {
+  buildStageCompletionDateMap,
+  evaluateStageSla,
+} from "@/lib/stage-sla";
 
 const CLOSED_JOB_QUOTA_FULFILLED_REASON =
   "Lowongan telah ditutup karena kebutuhan kandidat (kuota) telah terpenuhi.";
@@ -248,6 +257,7 @@ export async function getJobOpenings() {
     const auth = await requireStaffSession();
     if (!auth.authorized) return { success: false, error: auth.error };
     const data = await prisma.jobOpening.findMany({
+      where: { deletedAt: null },
       include: {
         position: true,
         department: true,
@@ -271,6 +281,7 @@ export async function getCalendarData() {
 
     const [jobs, masterStages, apps, customers] = await Promise.all([
       prisma.jobOpening.findMany({
+        where: { deletedAt: null },
         select: {
           id: true,
           noRegistrasi: true,
@@ -280,13 +291,32 @@ export async function getCalendarData() {
           positionName: true,
           position: { select: { name: true } },
           status: true,
+          requiresSkillTest: true,
           createdAt: true,
+          timeline: {
+            select: {
+              stageId: true,
+              status: true,
+              startDate: true,
+              deadlineDate: true,
+              stage: {
+                select: {
+                  id: true,
+                  name: true,
+                  orderIndex: true,
+                  slaDays: true,
+                },
+              },
+            },
+            orderBy: { stage: { orderIndex: "asc" } },
+          },
         }
       }),
       prisma.masterPipelineStage.findMany({
         orderBy: { orderIndex: "asc" }
       }),
       prisma.application.findMany({
+        where: { deletedAt: null },
         include: {
           currentStage: {
             select: {
@@ -315,6 +345,8 @@ export async function getCalendarData() {
       })
     ]);
 
+    const jobTimelineMap = new Map(jobs.map((j) => [j.id, j.timeline || []]));
+
     const mappedJobs = jobs.map((j) => ({
       id: j.id,
       noRegistrasi: j.noRegistrasi,
@@ -323,10 +355,18 @@ export async function getCalendarData() {
       customerName: j.customer?.name || "-",
       posisi: j.positionName || j.position?.name || "-",
       globalStatus: j.status === 'ACTIVE' ? 'Active' : j.status === 'CLOSED' ? 'Closed' : j.status,
-      publishedDate: j.createdAt.toISOString()
+      publishedDate: j.createdAt.toISOString(),
+      timeline: (j.timeline || []).map((t) => ({
+        stageId: t.stageId,
+        status: t.status,
+        startDate: t.startDate.toISOString(),
+        deadlineDate: t.deadlineDate.toISOString(),
+        stage: t.stage,
+      })),
     }));
 
     const stageMap = new Map(masterStages.map((s) => [s.id, s]));
+    const nowDate = new Date();
 
     const mappedApps = apps.map((a) => {
       let sd: any = {};
@@ -338,15 +378,32 @@ export async function getCalendarData() {
         }
       }
 
-      // Map history entries with their stage orderIndex
+      const jobTimeline = jobTimelineMap.get(a.jobId) || [];
+      const currentStageId = a.currentStageId || "stage_1";
+      const completionMap = buildStageCompletionDateMap(a.history);
+
+      // Map history entries with their stage orderIndex & SLA overdue evaluation
       const historyEvents = a.history.map((h) => {
         const stageObj = h.stageId ? stageMap.get(h.stageId) : null;
+        const isCurrentStage = Boolean(
+          h.stageId && h.stageId === currentStageId && a.status === "ACTIVE",
+        );
+        const sla = evaluateStageSla({
+          stageId: h.stageId,
+          timeline: jobTimeline,
+          isCurrent: isCurrentStage,
+          completedAt: h.stageId ? completionMap[h.stageId] : null,
+          now: nowDate,
+        });
         return {
           stageId: h.stageId,
           stageName: h.stageName,
           date: h.date.toISOString(),
           note: h.note,
-          orderIndex: stageObj?.orderIndex ?? 999
+          orderIndex: stageObj?.orderIndex ?? 999,
+          isOverdue: sla.isOverdue,
+          deadlineDate: sla.deadlineDate,
+          overdueDays: sla.overdueDays,
         };
       });
 
@@ -366,10 +423,19 @@ export async function getCalendarData() {
         type: 'hr' | 'user' | 'skill' | 'psikotes' | 'mcu' | 'offering' | 'administration' | 'other';
         date: string;
         note?: string;
+        isOverdue?: boolean;
+        deadlineDate?: string | null;
+        overdueDays?: number;
       } | null = null;
 
-      const currentStageId = a.currentStageId || "stage_1";
       const currentStageObj = stageMap.get(currentStageId) || a.currentStage;
+      const currentStageSla = evaluateStageSla({
+        stageId: currentStageId,
+        timeline: jobTimeline,
+        isCurrent: a.status === "ACTIVE",
+        completedAt: completionMap[currentStageId] || null,
+        now: nowDate,
+      });
       const stageNameLower = (currentStageObj?.name || "").toLowerCase();
 
       if (currentStageId === "stage_2" || stageNameLower.includes("interview hr")) {
@@ -465,6 +531,15 @@ export async function getCalendarData() {
         };
       }
 
+      if (currentSchedule) {
+        currentSchedule = {
+          ...currentSchedule,
+          isOverdue: currentStageSla.isOverdue,
+          deadlineDate: currentStageSla.deadlineDate,
+          overdueDays: currentStageSla.overdueDays,
+        };
+      }
+
       return {
         id: a.id,
         jobId: a.jobId,
@@ -478,6 +553,9 @@ export async function getCalendarData() {
           orderIndex: currentStageObj.orderIndex
         } : null,
         currentSchedule,
+        isCurrentStageOverdue: currentStageSla.isOverdue,
+        hasOverdueStage:
+          currentStageSla.isOverdue || historyEvents.some((h) => h.isOverdue),
         history: historyEvents
       };
     });
@@ -549,6 +627,7 @@ export async function createJobOpening(data: JobOpeningInput) {
     const result = await prisma.jobOpening.create({
       data: {
         ...restData,
+        allowedEducations: normalizeAllowedEducations(restData.allowedEducations),
         positionId,
         departmentId,
         positionName,
@@ -573,8 +652,14 @@ export async function createJobOpening(data: JobOpeningInput) {
 
     revalidatePath("/dashboard/job-openings");
     return { success: true, data: result };
-  } catch (error) {
+  } catch (error: any) {
     console.error("createJobOpening Error:", error);
+    if (error?.code === "P2002") {
+      return {
+        success: false,
+        error: "No. Registrasi sudah digunakan pada lowongan lain. Silakan muat ulang halaman atau gunakan nomor registrasi berbeda.",
+      };
+    }
     return { success: false, error: "Gagal membuat lowongan pekerjaan" };
   }
 }
@@ -595,12 +680,24 @@ export async function getJobById(id: string) {
         timeline: {
           include: {
             stage: true
+          },
+          orderBy: {
+            stage: { orderIndex: "asc" }
           }
         }
       },
     });
     if (!job) return { success: false, error: "Job tidak ditemukan" };
-    return { success: true, data: job };
+    const cleanTimeline =
+      job.requiresSkillTest === false
+        ? (job.timeline || []).filter(
+            (t) =>
+              t.stageId !== "stage_4" &&
+              !(t.stage?.name || "").toLowerCase().includes("skill") &&
+              !(t.stage?.name || "").toLowerCase().includes("technical"),
+          )
+        : job.timeline;
+    return { success: true, data: { ...job, timeline: cleanTimeline } };
   } catch (error) {
     console.error("getJobById Error:", error);
     return { success: false, error: "Gagal mengambil data lowongan pekerjaan" };
@@ -652,6 +749,9 @@ export async function updateJobOpening(id: string, data: Partial<JobOpeningInput
       where: { id },
       data: {
         ...restData,
+        ...(restData.allowedEducations !== undefined
+          ? { allowedEducations: normalizeAllowedEducations(restData.allowedEducations) }
+          : {}),
         positionId,
         departmentId,
         positionName,
@@ -731,34 +831,43 @@ export async function publishJobOpening(id: string) {
     const today = new Date();
     let currentStartDate = new Date(today);
 
-    const timelineData = applicableStages.map(stage => {
+    const DEFAULT_STAGE_SLA_DAYS: Record<string, number> = {
+      stage_1: 3,
+      stage_2: 5,
+      stage_3: 7,
+      stage_4: 5,
+      stage_5: 5,
+      stage_6: 3,
+      stage_7: 5,
+      stage_8: 30,
+      stage_9: 3,
+      stage_10: 1,
+    };
+
+    const timelineData = applicableStages.map((stage, idx) => {
       let slaDays = stage.slaDays;
       if (useSiteSla) {
         const specificSla = siteSlas.find(s => s.stageId === stage.id);
-        if (specificSla) {
+        if (specificSla && specificSla.slaDays > 0) {
           slaDays = specificSla.slaDays;
         }
       }
 
-      const isUnlimited = (slaDays === 0) || ['stage_8', 'stage_9', 'stage_10'].includes(stage.id) || ['training', 'induction', 'pkwt'].some(n => stage.name.toLowerCase().includes(n));
-
-      const deadlineDate = new Date(currentStartDate);
-      if (isUnlimited) {
-        // Lifetime / limitless SLA: set deadline far in the future
-        deadlineDate.setFullYear(deadlineDate.getFullYear() + 50);
-      } else {
-        deadlineDate.setDate(deadlineDate.getDate() + slaDays);
-        currentStartDate = new Date(deadlineDate); // next stage starts when this one ends
+      if (!slaDays || slaDays <= 0) {
+        slaDays = DEFAULT_STAGE_SLA_DAYS[stage.id] ?? 3;
       }
 
-      const tData = {
-        stageId: stage.id,
-        status: "Pending",
-        startDate: new Date(currentStartDate),
-        deadlineDate: new Date(deadlineDate),
-      };
+      const stageStartDate = new Date(currentStartDate);
+      const deadlineDate = new Date(stageStartDate);
+      deadlineDate.setDate(deadlineDate.getDate() + slaDays);
+      currentStartDate = new Date(deadlineDate); // next stage starts when this one ends
 
-      return tData;
+      return {
+        stageId: stage.id,
+        status: idx === 0 ? "In Progress" : "Pending",
+        startDate: stageStartDate,
+        deadlineDate,
+      };
     });
 
     const updatedJob = await prisma.jobOpening.update({
@@ -771,7 +880,10 @@ export async function publishJobOpening(id: string) {
         }
       },
       include: {
-        timeline: true
+        timeline: {
+          include: { stage: true },
+          orderBy: { stage: { orderIndex: "asc" } }
+        }
       }
     });
 
@@ -828,12 +940,77 @@ export async function closeJobOpening(id: string) {
   }
 }
 
+export async function deleteJobOpening(id: string) {
+  try {
+    const auth = await requireStaffSession();
+    if (!auth.authorized) return { success: false, error: auth.error };
+
+    const job = await prisma.jobOpening.findUnique({
+      where: { id },
+      include: {
+        _count: {
+          select: { applications: true },
+        },
+      },
+    });
+
+    if (!job || job.deletedAt) {
+      return { success: false, error: "Lowongan tidak ditemukan atau sudah dihapus." };
+    }
+
+    if (job.status !== "DRAFT" && job.status !== "CLOSED") {
+      return {
+        success: false,
+        error: "Hanya lowongan berstatus DRAFT atau CLOSED yang dapat dihapus. Tutup lowongan terlebih dahulu jika ingin menghapusnya.",
+      };
+    }
+
+    if (job._count.applications === 0) {
+      await prisma.jobOpening.delete({ where: { id } });
+    } else {
+      await prisma.jobOpening.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+    }
+
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      actorRole: auth.user.role,
+      action: "JOB_DELETED",
+      entityType: "JobOpening",
+      entityId: id,
+      metadata: {
+        noRegistrasi: job.noRegistrasi,
+        positionName: job.positionName,
+        status: job.status,
+        hardDeleted: job._count.applications === 0,
+      },
+    });
+
+    revalidatePath("/dashboard/job-openings");
+    revalidatePath(`/dashboard/job-openings/${id}`);
+    revalidatePath("/dashboard/pipeline");
+    revalidatePath("/dashboard/calendar");
+    revalidatePath("/dashboard/executive");
+    revalidatePath("/jobs");
+    revalidatePath("/candidate/jobs");
+
+    return { success: true };
+  } catch (error) {
+    console.error("deleteJobOpening Error:", error);
+    return { success: false, error: "Gagal menghapus lowongan pekerjaan." };
+  }
+}
+
 export async function getPublicJobs(search?: string, provinceId?: string, cityId?: string, departmentId?: string) {
   try {
     await syncFulfilledOpenJobs();
 
     const whereClause: any = {
       status: "ACTIVE",
+      deletedAt: null,
     };
 
     if (search) {
@@ -1492,6 +1669,9 @@ export async function getApplicationForVerify(jobId: string, candidateProfileId:
             timeline: {
               include: {
                 stage: true
+              },
+              orderBy: {
+                stage: { orderIndex: "asc" }
               }
             },
             position: true
@@ -1530,7 +1710,10 @@ export async function getApplicationForVerify(jobId: string, candidateProfileId:
         include: {
           job: {
             include: {
-              timeline: { include: { stage: true } },
+              timeline: {
+                include: { stage: true },
+                orderBy: { stage: { orderIndex: "asc" } },
+              },
               position: true,
             },
           },
@@ -1553,6 +1736,21 @@ export async function getApplicationForVerify(jobId: string, candidateProfileId:
       if (finalApp.candidateProfile.kk) {
         finalApp.candidateProfile.kk = decryptField(finalApp.candidateProfile.kk);
       }
+    }
+
+    if (finalApp.job?.requiresSkillTest === false && Array.isArray(finalApp.job.timeline)) {
+      finalApp = {
+        ...finalApp,
+        job: {
+          ...finalApp.job,
+          timeline: finalApp.job.timeline.filter(
+            (t) =>
+              t.stageId !== "stage_4" &&
+              !(t.stage?.name || "").toLowerCase().includes("skill") &&
+              !(t.stage?.name || "").toLowerCase().includes("technical"),
+          ),
+        },
+      };
     }
 
     return { success: true, data: finalApp };
@@ -1692,6 +1890,22 @@ export async function applyToJob(jobId: string) {
     if (isJobQuotaFulfilled(currentHiredCount, job.jumlahPermintaan, job.headcountTarget)) {
       await syncJobHeadcountAndStatus(jobId);
       return { success: false, error: "Kebutuhan kandidat untuk lowongan ini sudah terpenuhi dan lowongan telah ditutup." };
+    }
+
+    // Check Education Qualification requirement
+    const eduCheck = isCandidateEducationEligible(
+      job.allowedEducations,
+      profile.latestEducation,
+    );
+    if (!eduCheck.eligible) {
+      const allowedLabel = formatAllowedEducations(eduCheck.allowedList);
+      const candidateEduLabel = eduCheck.normalizedCandidateEducation
+        ? `Pendidikan terakhir Anda saat ini adalah ${eduCheck.normalizedCandidateEducation}.`
+        : "Anda belum melengkapi data Pendidikan Terakhir pada menu My Profile.";
+      return {
+        success: false,
+        error: `Kualifikasi pendidikan tidak sesuai. Lowongan ini hanya menerima lulusan: ${allowedLabel}. ${candidateEduLabel}`,
+      };
     }
 
     // Check BNSP requirement
@@ -1870,7 +2084,8 @@ export async function getInterviewsDashboardData() {
               site: true,
               position: true,
               timeline: {
-                include: { stage: true }
+                include: { stage: true },
+                orderBy: { stage: { orderIndex: "asc" } }
               }
             }
           },
@@ -2630,7 +2845,8 @@ export async function getPaginatedInterviewsDashboardData({
               site: true,
               position: true,
               timeline: {
-                include: { stage: true }
+                include: { stage: true },
+                orderBy: { stage: { orderIndex: "asc" } }
               }
             }
           },
@@ -2790,7 +3006,7 @@ export async function getPaginatedJobOpenings({
 
     await syncFulfilledOpenJobs();
 
-    const where: any = {};
+    const where: any = { deletedAt: null };
 
     if (noRegistrasi && noRegistrasi.trim()) {
       where.noRegistrasi = noRegistrasi.trim();
@@ -2892,7 +3108,7 @@ export async function getFilteredPipelineData({
     const auth = await requireStaffSession();
     if (!auth.authorized) return { success: false, error: auth.error };
 
-    const jobWhere: any = { status: "ACTIVE" };
+    const jobWhere: any = { status: { in: ["ACTIVE", "OVERDUE"] }, deletedAt: null };
     if (noRegistrasi && noRegistrasi.trim()) {
       jobWhere.noRegistrasi = noRegistrasi.trim();
     }
@@ -2936,6 +3152,7 @@ export async function getFilteredPipelineData({
     );
 
     const appWhere: any = {
+      deletedAt: null,
       OR: [
         { status: "ACTIVE" },
         { status: "HIRED", currentStageId: { in: postMcuStageIds } }
@@ -2962,7 +3179,14 @@ export async function getFilteredPipelineData({
       prisma.jobOpening.findMany({
         where: jobWhere,
         include: {
-          timeline: true,
+          timeline: {
+            include: {
+              stage: true,
+            },
+            orderBy: {
+              stage: { orderIndex: "asc" },
+            },
+          },
           position: true
         }
       }),

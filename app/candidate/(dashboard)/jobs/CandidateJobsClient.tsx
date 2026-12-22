@@ -14,9 +14,14 @@ import {
   ShieldAlert,
   CheckCircle2,
   Lock,
+  GraduationCap,
 } from "lucide-react";
 import { applyToJob } from "@/app/actions/job";
 import { isBlockingActiveApplication } from "@/lib/job-fulfillment";
+import {
+  isCandidateEducationEligible,
+  formatAllowedEducations,
+} from "@/lib/education-qualification";
 
 export default function CandidateJobsClient({
   initialJobs,
@@ -137,6 +142,22 @@ export default function CandidateJobsClient({
         activeApplication.status === "HIRED"
           ? `Anda saat ini berstatus diterima (Hired) untuk posisi "${activeJobTitle}" (Ref: ${activeJobRef}), sehingga tidak dapat melamar ke lowongan lain.`
           : `Sesuai aturan rekrutmen perusahaan, 1 kandidat (NIK: ${candidateProfile.nik}) hanya diperbolehkan memiliki 1 proses lamaran aktif. Anda saat ini masih memiliki proses lamaran aktif untuk posisi "${activeJobTitle}" (Ref: ${activeJobRef}).`,
+      );
+      return;
+    }
+
+    // Check Education Qualification eligibility
+    const eduCheck = isCandidateEducationEligible(
+      selectedJob.allowedEducations,
+      candidateProfile?.latestEducation,
+    );
+    if (!eduCheck.eligible) {
+      const allowedLabel = formatAllowedEducations(eduCheck.allowedList);
+      const currentEduNote = eduCheck.normalizedCandidateEducation
+        ? `Pendidikan terakhir Anda saat ini: ${eduCheck.normalizedCandidateEducation}.`
+        : "Anda belum melengkapi data Pendidikan Terakhir pada menu My Profile.";
+      setErrorModalMessage(
+        `Kualifikasi pendidikan tidak sesuai. Lowongan ini hanya menerima lulusan: ${allowedLabel}. ${currentEduNote}`,
       );
       return;
     }
@@ -270,6 +291,10 @@ export default function CandidateJobsClient({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 text-left">
           {initialJobs.map((job) => {
             const hasApplied = appliedJobIds.includes(job.id);
+            const eduCheck = isCandidateEducationEligible(
+              job.allowedEducations,
+              candidateProfile?.latestEducation,
+            );
             return (
               <div
                 key={job.id}
@@ -296,6 +321,11 @@ export default function CandidateJobsClient({
                       <Lock className="w-3 h-3 text-amber-600" />
                       Locked
                     </span>
+                  ) : !eduCheck.eligible ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-rose-50 text-rose-700 text-[11px] font-bold rounded-full border border-rose-200">
+                      <Lock className="w-3 h-3 text-rose-600" />
+                      Tidak Memenuhi
+                    </span>
                   ) : (
                     <span className="px-3 py-1 bg-blue-50 text-blue-600 text-xs font-bold rounded-full border border-blue-100 uppercase tracking-wider">
                       Hiring
@@ -315,6 +345,14 @@ export default function CandidateJobsClient({
                       {job.city?.name}, {job.province?.name}
                     </span>
                   </div>
+                  {eduCheck.hasRestriction && (
+                    <div className="flex items-center text-sm text-on-surface-variant">
+                      <GraduationCap className="w-4 h-4 mr-2 shrink-0 text-primary/60" />
+                      <span className="truncate">
+                        Pendidikan: <strong className="text-slate-800">{formatAllowedEducations(eduCheck.allowedList)}</strong>
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center text-sm text-on-surface-variant">
                     <Briefcase className="w-4 h-4 mr-2 shrink-0 text-primary/60" />
                     <span>{job.jumlahPermintaan} Openings</span>
@@ -348,7 +386,12 @@ export default function CandidateJobsClient({
       )}
 
       {/* Job Details Modal */}
-      {selectedJob && (
+      {selectedJob && (() => {
+        const selectedEduCheck = isCandidateEducationEligible(
+          selectedJob.allowedEducations,
+          candidateProfile?.latestEducation,
+        );
+        return (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
             <div className="p-6 border-b border-table-border bg-surface-container-lowest flex justify-between items-start">
@@ -379,6 +422,55 @@ export default function CandidateJobsClient({
             </div>
 
             <div className="p-6 overflow-y-auto custom-scrollbar flex-1 space-y-6">
+              {selectedEduCheck.hasRestriction && (
+                <div
+                  className={`p-4 rounded-2xl border flex items-start gap-3.5 ${
+                    selectedEduCheck.eligible
+                      ? "bg-emerald-50/80 border-emerald-200 text-emerald-950"
+                      : "bg-rose-50/80 border-rose-200 text-rose-950"
+                  }`}
+                >
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      selectedEduCheck.eligible
+                        ? "bg-emerald-100 text-emerald-600"
+                        : "bg-rose-100 text-rose-600"
+                    }`}
+                  >
+                    {selectedEduCheck.eligible ? (
+                      <CheckCircle2 className="w-5 h-5" />
+                    ) : (
+                      <GraduationCap className="w-5 h-5" />
+                    )}
+                  </div>
+                  <div className="flex-1">
+                    <h5 className="font-bold text-sm">
+                      {selectedEduCheck.eligible
+                        ? "Kualifikasi Pendidikan Terpenuhi"
+                        : "Kualifikasi Pendidikan Tidak Sesuai"}
+                    </h5>
+                    <p className="text-xs mt-1 leading-relaxed text-on-surface-variant">
+                      Lowongan ini menerima pelamar dengan jenjang pendidikan:{" "}
+                      <strong className="text-slate-900">
+                        {formatAllowedEducations(selectedEduCheck.allowedList)}
+                      </strong>
+                      .{" "}
+                      {selectedEduCheck.normalizedCandidateEducation ? (
+                        <>
+                          Pendidikan terakhir di profil Anda saat ini:{" "}
+                          <strong className="text-slate-900">
+                            {selectedEduCheck.normalizedCandidateEducation}
+                          </strong>
+                          .
+                        </>
+                      ) : (
+                        "Anda belum melengkapi data Pendidikan Terakhir di menu My Profile."
+                      )}
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {selectedJob.requiresBnsp && (
                 <div
                   className={`p-4 rounded-2xl border flex items-start gap-3.5 ${
@@ -466,6 +558,19 @@ export default function CandidateJobsClient({
                     Batasan 1 Lowongan
                   </button>
                 </div>
+              ) : !selectedEduCheck.eligible ? (
+                <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
+                  <span className="text-xs text-rose-900 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-xl font-medium flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    Pendidikan Anda tidak termasuk kualifikasi lowongan ini
+                  </span>
+                  <button
+                    disabled
+                    className="px-6 py-2.5 bg-gray-200 text-gray-500 text-sm font-bold rounded-xl shadow-sm cursor-not-allowed"
+                  >
+                    Tidak Dapat Melamar
+                  </button>
+                </div>
               ) : (
                 <button
                   onClick={confirmApply}
@@ -478,7 +583,8 @@ export default function CandidateJobsClient({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Error Modal */}
       {errorModalMessage && (

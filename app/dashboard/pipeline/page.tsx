@@ -27,15 +27,27 @@ export default async function PipelinePage() {
 
     const [jobs, applications, customers] = await Promise.all([
       prisma.jobOpening.findMany({
-        where: { status: "ACTIVE" },
+        where: { status: { in: ["ACTIVE", "OVERDUE"] }, deletedAt: null },
         include: {
-          timeline: true,
+          timeline: {
+            include: {
+              stage: true,
+            },
+            orderBy: {
+              stage: { orderIndex: "asc" },
+            },
+          },
           position: true,
         },
         orderBy: { createdAt: "desc" },
       }),
       prisma.application.findMany({
         where: {
+          deletedAt: null,
+          job: {
+            status: { in: ["ACTIVE", "OVERDUE"] },
+            deletedAt: null,
+          },
           OR: [
             { status: "ACTIVE" },
             { status: "HIRED", currentStageId: { in: postMcuStageIds } }
@@ -48,10 +60,17 @@ export default async function PipelinePage() {
               documents: true
             }
           },
-          job: true
-        }
+          job: {
+            include: {
+              position: true,
+            },
+          },
+        },
+        orderBy: { applicationDate: "desc" },
       }),
-      prisma.masterCustomer.findMany()
+      prisma.masterCustomer.findMany({
+        orderBy: { name: "asc" },
+      })
     ]);
 
     return (

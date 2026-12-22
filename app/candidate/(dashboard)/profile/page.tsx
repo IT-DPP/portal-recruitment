@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { User, Mail, BookOpen, FileCheck, Save, Loader2, CheckCircle2, ShieldCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { User, Mail, BookOpen, FileCheck, Save, Loader2, CheckCircle2, ShieldCheck, ArrowRight } from "lucide-react";
 import FileUpload from "@/components/FileUpload";
 import { EDUCATION_TYPES, TRAINING_CENTER_TYPES } from "@/lib/masterData";
 import { getProvinces, getCities, getInstitutes } from "@/app/actions/master-data";
@@ -11,6 +12,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 type TabValue = "pribadi" | "kontak" | "pendidikan" | "dokumen";
 
 export default function CandidateProfilePage() {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabValue>("pribadi");
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -184,25 +186,96 @@ export default function CandidateProfilePage() {
     }
   };
 
-  const handleSaveAction = async (isDraft: boolean) => {
-    // Validasi NIK dan KK: Harus tepat 16 digit angka
-    if (!isDraft) {
-      if (!formData.nik || !/^\d{16}$/.test(formData.nik.trim())) {
-        alert("Nomor Induk Kependudukan (NIK) wajib diisi dengan tepat 16 digit angka.");
-        return;
+  const tabs = [
+    { id: "pribadi", label: "Data Pribadi", icon: User },
+    { id: "kontak", label: "Kontak", icon: Mail },
+    { id: "pendidikan", label: "Pendidikan", icon: BookOpen },
+    { id: "dokumen", label: "Dokumen", icon: FileCheck },
+  ] as const;
+
+  const isLastStep = activeTab === "dokumen";
+
+  const getTabMissingFields = (tabId: (typeof tabs)[number]["id"]): string[] => {
+    const missing: string[] = [];
+    const cleanNik = formData.nik.trim();
+    const cleanKk = formData.kk.trim();
+    const cleanWhatsapp = formData.whatsapp.trim();
+    const cleanEmergency = formData.emergencyContact.trim();
+
+    if (tabId === "pribadi") {
+      if (!formData.fullName.trim()) missing.push("Nama Lengkap (Sesuai KTP)");
+      if (!formData.birthPlace.trim()) missing.push("Tempat Lahir");
+      if (!formData.birthDate.trim()) missing.push("Tanggal Lahir");
+      if (!formData.gender.trim()) missing.push("Gender");
+      if (!formData.religion.trim()) missing.push("Agama");
+      if (!formData.maritalStatus.trim()) missing.push("Status Pernikahan");
+      if (!cleanNik || !/^\d{16}$/.test(cleanNik)) {
+        missing.push("No NIK (tepat 16 digit angka)");
       }
-      if (!formData.kk || !/^\d{16}$/.test(formData.kk.trim())) {
-        alert("Nomor Kartu Keluarga (KK) wajib diisi dengan tepat 16 digit angka.");
-        return;
+      if (!cleanKk || !/^\d{16}$/.test(cleanKk)) {
+        missing.push("No KK (tepat 16 digit angka)");
+      }
+    } else if (tabId === "kontak") {
+      if (!cleanWhatsapp || !/^\d{11,13}$/.test(cleanWhatsapp)) {
+        missing.push("No Telepon (WhatsApp) (11–13 digit angka)");
+      }
+      if (!cleanEmergency || !/^\d{11,13}$/.test(cleanEmergency)) {
+        missing.push("No Telepon Darurat (11–13 digit angka)");
+      }
+      if (!formData.domicileAddress.trim()) missing.push("Alamat Domisili (Sesuai KTP)");
+      if (!formData.currentAddress.trim()) missing.push("Alamat Saat Ini");
+      if (!formData.province.trim()) missing.push("Provinsi");
+      if (!formData.city.trim()) missing.push("Kota / Kabupaten");
+    } else if (tabId === "pendidikan") {
+      if (!formData.educationType.trim()) missing.push("Jenis Pendidikan Terakhir");
+      if (!formData.latestEducation.trim()) missing.push("Tingkat Pendidikan");
+      if (!formData.educationInstitution.trim()) missing.push("Nama Institusi Pendidikan");
+    } else if (tabId === "dokumen") {
+      const hasFile = (f: any) => Boolean(f && (f.file || f.objectKey || f.fileUrl || f.base64));
+      if (!hasFile(formData.fileCv)) missing.push("Curriculum Vitae (CV)");
+      if (!hasFile(formData.fileIjazah)) missing.push("Ijazah Terakhir");
+      if (!hasFile(formData.fileKtp)) missing.push("Kartu Tanda Penduduk (KTP)");
+      if (!hasFile(formData.fileKk)) missing.push("Kartu Keluarga (KK)");
+      if (!hasFile(formData.filePhoto)) missing.push("Pas Photo");
+    }
+
+    return missing;
+  };
+
+  const handleSaveAction = async (isDraft: boolean): Promise<boolean> => {
+    const cleanNik = formData.nik.trim();
+    const cleanKk = formData.kk.trim();
+    const cleanWhatsapp = formData.whatsapp.trim();
+    const cleanEmergency = formData.emergencyContact.trim();
+
+    if (!isDraft) {
+      for (const tab of tabs) {
+        const missing = getTabMissingFields(tab.id);
+        if (missing.length > 0) {
+          setActiveTab(tab.id);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          alert(
+            `Harap lengkapi semua field wajib pada menu "${tab.label}" terlebih dahulu:\n- ${missing.join("\n- ")}`,
+          );
+          return false;
+        }
       }
     } else {
-      if (formData.nik && formData.nik.trim().length > 0 && !/^\d{16}$/.test(formData.nik.trim())) {
+      if (cleanNik.length > 0 && !/^\d{16}$/.test(cleanNik)) {
         alert("Nomor Induk Kependudukan (NIK) harus terdiri dari tepat 16 digit angka.");
-        return;
+        return false;
       }
-      if (formData.kk && formData.kk.trim().length > 0 && !/^\d{16}$/.test(formData.kk.trim())) {
+      if (cleanKk.length > 0 && !/^\d{16}$/.test(cleanKk)) {
         alert("Nomor Kartu Keluarga (KK) harus terdiri dari tepat 16 digit angka.");
-        return;
+        return false;
+      }
+      if (cleanWhatsapp.length > 0 && !/^\d{11,13}$/.test(cleanWhatsapp)) {
+        alert("No Telepon (WhatsApp) harus terdiri dari 11 hingga 13 digit angka.");
+        return false;
+      }
+      if (cleanEmergency.length > 0 && !/^\d{11,13}$/.test(cleanEmergency)) {
+        alert("No Telepon Darurat harus terdiri dari 11 hingga 13 digit angka.");
+        return false;
       }
     }
 
@@ -224,13 +297,17 @@ export default function CandidateProfilePage() {
       // 2. Save profile
       const res = await saveCandidateProfile(updatedFormData, isDraft);
       if (res.success) {
+        setFormData(updatedFormData);
         setSaveSuccess(true);
         setTimeout(() => setSaveSuccess(false), 3000);
+        return true;
       } else {
         alert(res.error || "Failed to save profile");
+        return false;
       }
     } catch (e: any) {
       alert("Error saving profile: " + e.message);
+      return false;
     } finally {
       setIsSaving(false);
     }
@@ -241,17 +318,34 @@ export default function CandidateProfilePage() {
     handleSaveAction(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    handleSaveAction(false);
-  };
+    if (!isLastStep) {
+      const missingOnTab = getTabMissingFields(activeTab);
+      if (missingOnTab.length > 0) {
+        const currentTabLabel = tabs.find((t) => t.id === activeTab)?.label || "ini";
+        alert(
+          `Harap lengkapi semua field wajib pada tahap "${currentTabLabel}" sebelum melanjutkan:\n- ${missingOnTab.join("\n- ")}`,
+        );
+        return;
+      }
 
-  const tabs = [
-    { id: "pribadi", label: "Data Pribadi", icon: User },
-    { id: "kontak", label: "Kontak", icon: Mail },
-    { id: "pendidikan", label: "Pendidikan", icon: BookOpen },
-    { id: "dokumen", label: "Dokumen", icon: FileCheck },
-  ] as const;
+      const saved = await handleSaveAction(true);
+      if (saved) {
+        const currentIndex = tabs.findIndex((t) => t.id === activeTab);
+        if (currentIndex >= 0 && currentIndex < tabs.length - 1) {
+          setActiveTab(tabs[currentIndex + 1].id);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+      }
+      return;
+    }
+
+    const saved = await handleSaveAction(false);
+    if (saved) {
+      router.push("/candidate/jobs");
+    }
+  };
 
   if (isLoadingData) {
     return <div className="flex justify-center py-20 text-primary"><Loader2 className="w-8 h-8 animate-spin" /></div>;
@@ -463,26 +557,62 @@ export default function CandidateProfilePage() {
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-bold text-on-surface uppercase tracking-wider">No Telepon (WhatsApp) <span className="text-status-error">*</span></label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-on-surface uppercase tracking-wider">No Telepon (WhatsApp) <span className="text-status-error">*</span></label>
+                  <span className={`text-[11px] font-mono font-medium ${formData.whatsapp.length >= 11 && formData.whatsapp.length <= 13 ? "text-emerald-600 font-bold" : formData.whatsapp.length > 0 ? "text-amber-600" : "text-slate-400"}`}>
+                    {formData.whatsapp.length}/11-13 digit
+                  </span>
+                </div>
                 <input
                   type="tel"
+                  inputMode="numeric"
+                  pattern="[0-9]{11,13}"
+                  minLength={11}
+                  maxLength={13}
                   value={formData.whatsapp}
-                  onChange={(e) => handleInputChange("whatsapp", e.target.value)}
-                  className="w-full px-4 py-2.5 bg-surface-bright border border-outline-variant rounded-xl text-sm font-bold text-black focus:border-primary focus:ring-1 focus:ring-primary outline-none"
-                  placeholder="08..."
+                  onChange={(e) => handleInputChange("whatsapp", e.target.value.replace(/\D/g, "").slice(0, 13))}
+                  className={`w-full px-4 py-2.5 bg-surface-bright border rounded-xl text-sm font-bold text-black outline-none transition-colors ${
+                    formData.whatsapp && (formData.whatsapp.length < 11 || formData.whatsapp.length > 13)
+                      ? "border-amber-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                      : "border-outline-variant focus:border-primary focus:ring-1 focus:ring-primary"
+                  }`}
+                  placeholder="08xxxxxxxxxx (11-13 digit)"
                   required
                 />
+                {formData.whatsapp && (formData.whatsapp.length < 11 || formData.whatsapp.length > 13) && (
+                  <p className="text-[11px] text-amber-600 font-medium">
+                    No. Telepon harus 11–13 digit angka ({formData.whatsapp.length < 11 ? `kurang ${11 - formData.whatsapp.length} digit` : "maksimal 13 digit"}).
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
-                <label className="text-xs font-bold text-on-surface uppercase tracking-wider">No Telepon Darurat <span className="text-status-error">*</span></label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-on-surface uppercase tracking-wider">No Telepon Darurat <span className="text-status-error">*</span></label>
+                  <span className={`text-[11px] font-mono font-medium ${formData.emergencyContact.length >= 11 && formData.emergencyContact.length <= 13 ? "text-emerald-600 font-bold" : formData.emergencyContact.length > 0 ? "text-amber-600" : "text-slate-400"}`}>
+                    {formData.emergencyContact.length}/11-13 digit
+                  </span>
+                </div>
                 <input
                   type="tel"
+                  inputMode="numeric"
+                  pattern="[0-9]{11,13}"
+                  minLength={11}
+                  maxLength={13}
                   value={formData.emergencyContact}
-                  onChange={(e) => handleInputChange("emergencyContact", e.target.value)}
-                  className="w-full px-4 py-2.5 bg-surface-bright border border-outline-variant rounded-xl text-sm font-bold text-black focus:border-primary focus:ring-1 focus:ring-primary outline-none"
-                  placeholder="08..."
+                  onChange={(e) => handleInputChange("emergencyContact", e.target.value.replace(/\D/g, "").slice(0, 13))}
+                  className={`w-full px-4 py-2.5 bg-surface-bright border rounded-xl text-sm font-bold text-black outline-none transition-colors ${
+                    formData.emergencyContact && (formData.emergencyContact.length < 11 || formData.emergencyContact.length > 13)
+                      ? "border-amber-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                      : "border-outline-variant focus:border-primary focus:ring-1 focus:ring-primary"
+                  }`}
+                  placeholder="08xxxxxxxxxx (11-13 digit)"
                   required
                 />
+                {formData.emergencyContact && (formData.emergencyContact.length < 11 || formData.emergencyContact.length > 13) && (
+                  <p className="text-[11px] text-amber-600 font-medium">
+                    No. Telepon Darurat harus 11–13 digit angka ({formData.emergencyContact.length < 11 ? `kurang ${11 - formData.emergencyContact.length} digit` : "maksimal 13 digit"}).
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2 md:col-span-2">
@@ -715,9 +845,13 @@ export default function CandidateProfilePage() {
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" /> Saving...
                 </>
-              ) : (
+              ) : isLastStep ? (
                 <>
                   <Save className="w-4 h-4" /> Save Profile
+                </>
+              ) : (
+                <>
+                  Next <ArrowRight className="w-4 h-4" />
                 </>
               )}
             </button>

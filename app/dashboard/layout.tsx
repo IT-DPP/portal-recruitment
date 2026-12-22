@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
+import FloatingChatWidget from '@/components/chat/FloatingChatWidget';
 
 export default function DashboardLayout({
   children,
@@ -78,6 +79,7 @@ export default function DashboardLayout({
           {children}
         </main>
       </div>
+      <FloatingChatWidget mode="staff" />
     </div>
   );
 }

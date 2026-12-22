@@ -12,7 +12,8 @@ import {
   Clock,
   ChevronLeft,
   ChevronRight,
-  CalendarDays
+  CalendarDays,
+  AlertCircle
 } from "lucide-react";
 import AdvancedCalendar, { AdvancedCalendarEvent } from "@/components/dashboard/AdvancedCalendar";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -42,6 +43,9 @@ interface ApplicationHistoryItem {
   date: string;
   note?: string | null;
   orderIndex?: number;
+  isOverdue?: boolean;
+  deadlineDate?: string | null;
+  overdueDays?: number;
 }
 
 interface CurrentSchedule {
@@ -50,6 +54,9 @@ interface CurrentSchedule {
   type: 'hr' | 'user' | 'skill' | 'psikotes' | 'mcu' | 'offering' | 'administration' | 'other';
   date: string;
   note?: string;
+  isOverdue?: boolean;
+  deadlineDate?: string | null;
+  overdueDays?: number;
 }
 
 interface Application {
@@ -65,6 +72,8 @@ interface Application {
     orderIndex: number;
   } | null;
   currentSchedule?: CurrentSchedule | null;
+  isCurrentStageOverdue?: boolean;
+  hasOverdueStage?: boolean;
   history: ApplicationHistoryItem[];
 }
 
@@ -384,7 +393,10 @@ export default function CalendarPage() {
           stageName: selectedApp.currentSchedule.stageName,
           date: selectedApp.currentSchedule.date,
           note: selectedApp.currentSchedule.note || "Jadwal Aktif",
-          orderIndex: currentOrderIndex
+          orderIndex: currentOrderIndex,
+          isOverdue: selectedApp.currentSchedule.isOverdue,
+          deadlineDate: selectedApp.currentSchedule.deadlineDate,
+          overdueDays: selectedApp.currentSchedule.overdueDays,
         });
       }
     }
@@ -422,11 +434,12 @@ export default function CalendarPage() {
           (hist.orderIndex ?? 0) === currentOrderIndex;
 
         events.push({
-          title: `${cand.fullName} - ${hist.stageName}${isCurrent ? " (Tahap Berjalan)" : ""}`,
+          title: `${cand.fullName} - ${hist.stageName}${hist.isOverdue ? " (Overdue)" : isCurrent ? " (Tahap Berjalan)" : ""}`,
           start: dStart,
           end: dEnd,
           type: "pipeline",
           isCandidateMode: true,
+          isOverdue: Boolean(hist.isOverdue),
           stageName: hist.stageName,
           candidateName: cand.fullName,
           singleDetailData: {
@@ -600,7 +613,9 @@ export default function CalendarPage() {
     return events;
   }, [filteredApps, candidates, jobs, selectedCandidateData]);
 
-  const activeJobs = jobs.filter((j) => j.globalStatus === "Active");
+  const activeJobs = jobs.filter(
+    (j) => j.globalStatus === "Active" || j.globalStatus === "OVERDUE",
+  );
   const isFilterActive = activeFilters.noRegistrasi || activeFilters.job || activeFilters.noFormB1 || activeFilters.customer || activeFilters.startDate || activeFilters.endDate || selectedCandidateId;
 
   const noRegistrasiSelectOptions = useMemo(() => {
@@ -760,13 +775,20 @@ export default function CalendarPage() {
                     onClick={() => handleSelectCandidate(cand.id, app.id)}
                     className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 transition-colors flex flex-col gap-0.5 border-b border-table-border/50 last:border-0"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-sm text-slate-900 truncate">
                         {cand.fullName}
                       </span>
-                      <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full">
-                        {app.currentStage?.name || "Administrasi"}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {app.hasOverdueStage && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-700 bg-red-100 border border-red-200 px-2 py-0.5 rounded-full">
+                            <AlertCircle className="w-2.5 h-2.5" /> Overdue
+                          </span>
+                        )}
+                        <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full">
+                          {app.currentStage?.name || "Administrasi"}
+                        </span>
+                      </div>
                     </div>
                     <div className="flex items-center gap-2 text-xs text-on-surface-variant">
                       <span className="font-mono text-slate-600 font-medium">
@@ -847,6 +869,11 @@ export default function CalendarPage() {
                   <span className="text-xs bg-primary text-white px-2.5 py-0.5 rounded-full font-semibold shadow-xs">
                     Tahap Berjalan: {selectedCandidateData.application.currentStage?.name || "Administrasi"}
                   </span>
+                  {selectedCandidateData.application.hasOverdueStage && (
+                    <span className="inline-flex items-center gap-1 text-xs bg-red-600 text-white px-2.5 py-0.5 rounded-full font-bold shadow-xs">
+                      <AlertCircle className="w-3.5 h-3.5" /> SLA Overdue
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-on-surface-variant mt-1">
                   Posisi: <span className="font-medium text-slate-900">{selectedCandidateData.job?.posisi || "-"}</span> ({selectedCandidateData.job?.noRegistrasi || "-"}) • Pendidikan: {selectedCandidateData.candidate.latestEducation} • Domisili: {selectedCandidateData.candidate.city}
@@ -880,6 +907,7 @@ export default function CalendarPage() {
                 const isCurrent =
                   hist.stageId === selectedCandidateData.application.currentStageId ||
                   (hist.orderIndex ?? 0) === selectedCandidateData.currentOrderIndex;
+                const isStageOverdue = Boolean(hist.isOverdue);
 
                 return (
                   <div
@@ -889,11 +917,12 @@ export default function CalendarPage() {
                       const dEnd = new Date(dStart);
                       dEnd.setHours(23, 59, 59, 999);
                       setSelectedEvent({
-                        title: `${selectedCandidateData.candidate.fullName} - ${hist.stageName}`,
+                        title: `${selectedCandidateData.candidate.fullName} - ${hist.stageName}${isStageOverdue ? " (Overdue)" : ""}`,
                         start: dStart,
                         end: dEnd,
                         type: "pipeline",
                         isCandidateMode: true,
+                        isOverdue: isStageOverdue,
                         stageName: hist.stageName,
                         candidateName: selectedCandidateData.candidate.fullName,
                         singleDetailData: {
@@ -907,16 +936,31 @@ export default function CalendarPage() {
                       setIsEventModalOpen(true);
                     }}
                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer hover:shadow-md ${
-                      isCurrent
-                        ? "bg-primary/5 border-primary shadow-xs ring-1 ring-primary/30"
-                        : "bg-surface-container-lowest border-outline-variant hover:border-slate-300"
+                      isStageOverdue
+                        ? isCurrent
+                          ? "bg-red-50/80 border-red-500 shadow-xs ring-1 ring-red-300"
+                          : "bg-red-50/50 border-red-300 hover:border-red-400"
+                        : isCurrent
+                          ? "bg-primary/5 border-primary shadow-xs ring-1 ring-primary/30"
+                          : "bg-surface-container-lowest border-outline-variant hover:border-slate-300"
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center justify-between gap-1.5 mb-1.5">
                       <span className="text-[11px] font-bold text-slate-500 uppercase">
                         Tahap {index + 1}
                       </span>
-                      {isCurrent ? (
+                      {isStageOverdue ? (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            isCurrent
+                              ? "bg-red-600 text-white"
+                              : "bg-red-100 text-red-700 border border-red-200"
+                          }`}
+                        >
+                          <AlertCircle className="w-2.5 h-2.5" /> Overdue
+                          {(hist.overdueDays ?? 0) > 0 ? ` H+${hist.overdueDays}` : ""}
+                        </span>
+                      ) : isCurrent ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary text-white">
                           <Clock className="w-2.5 h-2.5" /> Berjalan
                         </span>
@@ -1131,21 +1175,34 @@ export default function CalendarPage() {
                   </div>
 
                   <div className={`p-4 rounded-xl border ${
-                    selectedEvent.singleDetailData.isCurrent
-                      ? "bg-primary/5 border-primary/20"
-                      : "bg-surface-container-lowest border-outline-variant"
+                    selectedEvent.singleDetailData.history?.isOverdue
+                      ? "bg-red-50/70 border-red-300"
+                      : selectedEvent.singleDetailData.isCurrent
+                        ? "bg-primary/5 border-primary/20"
+                        : "bg-surface-container-lowest border-outline-variant"
                   }`}>
-                    <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
                       <h4 className="font-semibold text-primary">Detail Tahapan Ini</h4>
-                      {selectedEvent.singleDetailData.isCurrent ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-primary text-white">
-                          <Clock className="w-3 h-3" /> Tahap Berjalan Saat Ini
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                          <CheckCircle2 className="w-3 h-3" /> Tahap Telah Dilalui
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {selectedEvent.singleDetailData.history?.isOverdue && (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-red-600 text-white">
+                            <AlertCircle className="w-3 h-3" /> Overdue
+                            {(selectedEvent.singleDetailData.history?.overdueDays ?? 0) > 0
+                              ? ` H+${selectedEvent.singleDetailData.history.overdueDays}`
+                              : ""}{" "}
+                            (Melewati SLA)
+                          </span>
+                        )}
+                        {selectedEvent.singleDetailData.isCurrent ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-primary text-white">
+                            <Clock className="w-3 h-3" /> Tahap Berjalan Saat Ini
+                          </span>
+                        ) : !selectedEvent.singleDetailData.history?.isOverdue ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                            <CheckCircle2 className="w-3 h-3" /> Tahap Telah Dilalui
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
                     <div className="text-sm space-y-2 mt-3">
                       <div>
@@ -1153,7 +1210,7 @@ export default function CalendarPage() {
                         <span className="font-semibold text-slate-900">{selectedEvent.singleDetailData.history.stageName}</span>
                       </div>
                       <div>
-                        <span className="font-medium text-on-surface-variant inline-block w-28">Tanggal:</span>
+                        <span className="font-medium text-on-surface-variant inline-block w-28">Tanggal Masuk:</span>
                         <span className="text-slate-800">
                           {new Date(selectedEvent.singleDetailData.history.date).toLocaleDateString("id-ID", {
                             weekday: "long",
@@ -1163,6 +1220,31 @@ export default function CalendarPage() {
                           })}
                         </span>
                       </div>
+                      {selectedEvent.singleDetailData.history?.deadlineDate && (
+                        <div>
+                          <span className="font-medium text-on-surface-variant inline-block w-28">Batas SLA:</span>
+                          <span
+                            className={
+                              selectedEvent.singleDetailData.history?.isOverdue
+                                ? "font-bold text-red-600"
+                                : "text-slate-800"
+                            }
+                          >
+                            {new Date(
+                              selectedEvent.singleDetailData.history.deadlineDate,
+                            ).toLocaleDateString("id-ID", {
+                              weekday: "long",
+                              day: "numeric",
+                              month: "long",
+                              year: "numeric",
+                            })}
+                            {selectedEvent.singleDetailData.history?.isOverdue &&
+                            (selectedEvent.singleDetailData.history?.overdueDays ?? 0) > 0
+                              ? ` (Lewat ${selectedEvent.singleDetailData.history.overdueDays} hari)`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
                       <div>
                         <span className="font-medium text-on-surface-variant inline-block w-28">Catatan / Status:</span>
                         <span className="text-slate-800">{selectedEvent.singleDetailData.history.note || "-"}</span>
@@ -1193,9 +1275,19 @@ export default function CalendarPage() {
                             {data.candidate.latestEducation} • {data.candidate.city}
                           </p>
                         </div>
-                        <span className="text-xs bg-primary/10 text-primary px-2.5 py-1 rounded-md font-semibold border border-primary/20">
-                          {data.schedule?.stageName || data.application.currentStage?.name || "Tahap Aktif"}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {(data.schedule?.isOverdue || data.application?.isCurrentStageOverdue) && (
+                            <span className="inline-flex items-center gap-1 text-xs bg-red-100 text-red-700 px-2 py-1 rounded-md font-bold border border-red-200">
+                              <AlertCircle className="w-3 h-3" /> Overdue
+                              {(data.schedule?.overdueDays ?? 0) > 0
+                                ? ` H+${data.schedule.overdueDays}`
+                                : ""}
+                            </span>
+                          )}
+                          <span className="text-xs bg-primary/10 text-primary px-2.5 py-1 rounded-md font-semibold border border-primary/20">
+                            {data.schedule?.stageName || data.application.currentStage?.name || "Tahap Aktif"}
+                          </span>
+                        </div>
                       </div>
 
                       <div className="pt-3 mt-1 border-t border-table-border text-sm flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">

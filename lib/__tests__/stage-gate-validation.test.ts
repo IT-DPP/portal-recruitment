@@ -149,6 +149,17 @@ test("Stage Gate Validation — Stage 6 (Offering Letter)", () => {
     },
   });
   assert.equal(res3.valid, true);
+
+  // Accepted by candidate with Signed OL uploaded (no recruiter date/file required)
+  const res4 = validateStageGateTransition("stage_6", "stage_7", 6, 7, {
+    offeringLetter: {
+      candidateResponse: {
+        status: "ACCEPTED",
+        signedFile: { name: "signed-ol.pdf", objectKey: "applications/signed-ol.pdf" },
+      },
+    },
+  });
+  assert.equal(res4.valid, true);
 });
 
 test("Stage Gate Validation — Stage 7 (MCU)", () => {
@@ -165,6 +176,16 @@ test("Stage Gate Validation — Stage 7 (MCU)", () => {
     },
   });
   assert.equal(res2.valid, true);
+
+  // Complete MCU via candidate uploaded result (candidateProof.file)
+  const res3 = validateStageGateTransition("stage_7", "stage_8", 7, 8, {
+    mcu: {
+      candidateProof: {
+        file: { name: "hasil-mcu-kandidat.pdf", objectKey: "applications/mcu-proof/hasil.pdf" },
+      },
+    },
+  });
+  assert.equal(res3.valid, true);
 });
 
 test("Stage Gate Validation — Post-MCU Onboarding (Stages 8, 9, 10)", () => {

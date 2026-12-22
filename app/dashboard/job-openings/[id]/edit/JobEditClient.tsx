@@ -8,6 +8,7 @@ import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { updateJobOpening } from "@/app/actions/job";
+import { EDUCATION_QUALIFICATION_OPTIONS } from "@/lib/education-qualification";
 import { MasterCustomer, MasterProvince, MasterCity, MasterSite, MasterPosition, MasterDepartment, JobOpening } from "@prisma/client";
 import { useModal } from "@/components/providers/ModalProvider";
 
@@ -59,7 +60,34 @@ export default function JobEditClient({
     requiresSkillTest: job.requiresSkillTest || false,
     requiresBnsp: job.requiresBnsp || false,
     isPriority: job.isPriority || false,
+    allowedEducations: Array.isArray((job as any).allowedEducations)
+      ? ((job as any).allowedEducations as string[])
+      : [],
   });
+
+  const handleToggleEducation = (eduValue: string) => {
+    setFormData((prev) => {
+      const exists = prev.allowedEducations.includes(eduValue);
+      return {
+        ...prev,
+        allowedEducations: exists
+          ? prev.allowedEducations.filter((item) => item !== eduValue)
+          : [...prev.allowedEducations, eduValue],
+      };
+    });
+  };
+
+  const allEducationsSelected =
+    formData.allowedEducations.length === EDUCATION_QUALIFICATION_OPTIONS.length;
+
+  const handleToggleAllEducations = () => {
+    setFormData((prev) => ({
+      ...prev,
+      allowedEducations: allEducationsSelected
+        ? []
+        : EDUCATION_QUALIFICATION_OPTIONS.map((opt) => opt.value),
+    }));
+  };
 
   const [filteredCities, setFilteredCities] = useState<MasterCity[]>([]);
   const [filteredSites, setFilteredSites] = useState<(MasterSite & { customer?: MasterCustomer | null; province?: MasterProvince | null; city?: MasterCity | null })[]>([]);
@@ -196,6 +224,11 @@ export default function JobEditClient({
     const headcount = parseInt(formData.jumlahPermintaan, 10);
     if (isNaN(headcount) || headcount <= 0) {
       setErrorMsg("Jumlah permintaan kandidat harus berupa angka lebih dari 0.");
+      return;
+    }
+
+    if (formData.allowedEducations.length === 0) {
+      setErrorMsg("Pilih minimal 1 kualifikasi pendidikan yang dapat melamar.");
       return;
     }
     
@@ -395,6 +428,47 @@ export default function JobEditClient({
             </div>
 
             <div className="flex flex-col gap-3 mt-6 border p-4 rounded-lg bg-surface-container-lowest">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-outline-variant/60">
+                <div>
+                  <span className="text-sm font-bold text-on-surface">
+                    Kualifikasi Pendidikan yang Dapat Melamar <span className="text-status-error">*</span>
+                  </span>
+                  <p className="text-xs text-on-surface-variant mt-0.5">
+                    Pelamar dengan jenjang pendidikan yang diceklis dapat melamar; yang tidak diceklis tidak dapat melamar.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleAllEducations}
+                  disabled={isPending}
+                  className="text-xs font-semibold text-primary hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  {allEducationsSelected ? "Hapus Semua" : "Pilih Semua"}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-1">
+                {EDUCATION_QUALIFICATION_OPTIONS.map((edu) => (
+                  <label
+                    key={edu.value}
+                    className="flex items-center cursor-pointer group w-fit"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={formData.allowedEducations.includes(edu.value)}
+                      onChange={() => handleToggleEducation(edu.value)}
+                      disabled={isPending}
+                      className="w-4 h-4 text-primary rounded border-outline-variant focus:ring-primary bg-white"
+                    />
+                    <span className="ml-2 text-sm font-semibold text-on-surface group-hover:text-primary transition-colors">
+                      {edu.label}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 mt-4 border p-4 rounded-lg bg-surface-container-lowest">
               <label className="flex items-center cursor-pointer group w-fit">
                 <input
                   type="checkbox"

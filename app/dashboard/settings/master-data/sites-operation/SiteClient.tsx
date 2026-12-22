@@ -319,40 +319,28 @@ export default function SiteClient({ initialData, customers, provinces, cities, 
                         <tbody className="divide-y divide-table-border">
                           {stages.map((stage) => {
                             const slaData = formData.siteSlas.find(s => s.stageId === stage.id) || { slaDays: stage.slaDays, reminderDays: stage.reminderDays };
-                            const isUnlimitedStage = ['training', 'induction', 'pkwt', 'pwkt'].some(n => stage.name.toLowerCase().includes(n)) || ['stage_8', 'stage_9', 'stage_10'].includes(stage.id);
                             return (
                               <tr key={stage.id} className="hover:bg-surface-container-lowest">
                                 <td className="px-3 py-2 font-medium text-black">{stage.name}</td>
                                 <td className="px-3 py-2 text-center">
-                                  {isUnlimitedStage && slaData.slaDays === 0 ? (
-                                    <button 
-                                      onClick={() => handleSlaChange(stage.id, 'slaDays', 1)}
-                                      className="px-2 py-1 bg-blue-50 text-blue-700 rounded text-[10px] font-bold uppercase"
-                                    >
-                                      Unlimited
-                                    </button>
-                                  ) : (
-                                    <input 
-                                      type="number" min="0"
-                                      value={slaData.slaDays === 0 ? '' : slaData.slaDays}
-                                      onChange={(e) => handleSlaChange(stage.id, 'slaDays', parseInt(e.target.value) || 0)}
-                                      disabled={isPending}
-                                      className="w-16 px-1 py-1 border border-outline-variant rounded text-center focus:outline-none focus:border-primary text-black"
-                                    />
-                                  )}
+                                  <input 
+                                    type="number" min="0"
+                                    value={slaData.slaDays === 0 ? '' : slaData.slaDays}
+                                    onChange={(e) => handleSlaChange(stage.id, 'slaDays', parseInt(e.target.value) || 0)}
+                                    disabled={isPending}
+                                    placeholder="0"
+                                    className="w-16 px-1 py-1 border border-outline-variant rounded text-center focus:outline-none focus:border-primary text-black"
+                                  />
                                 </td>
                                 <td className="px-3 py-2 text-center">
-                                  {isUnlimitedStage && slaData.slaDays === 0 ? (
-                                    <span className="text-[10px] text-gray-500 uppercase font-bold">N/A</span>
-                                  ) : (
-                                    <input 
-                                      type="number" min="0"
-                                      value={slaData.reminderDays === 0 ? '' : slaData.reminderDays}
-                                      onChange={(e) => handleSlaChange(stage.id, 'reminderDays', parseInt(e.target.value) || 0)}
-                                      disabled={isPending}
-                                      className="w-16 px-1 py-1 border border-outline-variant rounded text-center focus:outline-none focus:border-primary text-black"
-                                    />
-                                  )}
+                                  <input 
+                                    type="number" min="0"
+                                    value={slaData.reminderDays === 0 ? '' : slaData.reminderDays}
+                                    onChange={(e) => handleSlaChange(stage.id, 'reminderDays', parseInt(e.target.value) || 0)}
+                                    disabled={isPending}
+                                    placeholder="0"
+                                    className="w-16 px-1 py-1 border border-outline-variant rounded text-center focus:outline-none focus:border-primary text-black"
+                                  />
                                 </td>
                               </tr>
                             );

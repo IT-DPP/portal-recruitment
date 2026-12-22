@@ -168,7 +168,11 @@ export async function createCustomer(data: CustomerInput) {
     const result = await prisma.masterCustomer.create({ data: parsed.data })
     revalidatePath("/dashboard/settings/master-data/customer")
     return { success: true, data: result }
-  } catch (error) {
+  } catch (error: unknown) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code === "P2002") {
+      return { success: false, error: "Kode customer sudah digunakan oleh data lain. Gunakan kode lain atau kosongkan." }
+    }
     return { success: false, error: "Gagal menyimpan data customer" }
   }
 }
@@ -182,7 +186,11 @@ export async function updateCustomer(id: string, data: CustomerInput) {
     const result = await prisma.masterCustomer.update({ where: { id }, data: parsed.data })
     revalidatePath("/dashboard/settings/master-data/customer")
     return { success: true, data: result }
-  } catch (error) {
+  } catch (error: unknown) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code === "P2002") {
+      return { success: false, error: "Kode customer sudah digunakan oleh data lain. Gunakan kode lain atau kosongkan." }
+    }
     return { success: false, error: "Gagal mengupdate data customer" }
   }
 }
@@ -358,8 +366,8 @@ export async function updateSite(id: string, data: SiteInput) {
       // Delete old SLA if exists
       await tx.siteSla.deleteMany({ where: { siteId: id } });
 
-      return await tx.masterSite.update({ 
-        where: { id }, 
+      return await tx.masterSite.update({
+        where: { id },
         data: {
           ...siteData,
           code: siteData.code || null,
@@ -618,9 +626,9 @@ export async function deleteCertificationSchema(id: string) {
 
 export async function getRejectionMessages() {
   try {
-    const data = await prisma.masterRejectionMessage.findMany({ 
+    const data = await prisma.masterRejectionMessage.findMany({
       include: { stage: true },
-      orderBy: { code: 'asc' } 
+      orderBy: { code: 'asc' }
     })
     return { success: true, data }
   } catch (error) {
@@ -675,9 +683,9 @@ export async function ensureExtendedPipelineStages() {
     const auth = await requireStaffSession()
     if (!auth.authorized) return { success: false, error: auth.error }
     const newStages = [
-      { id: "stage_8", name: "Training", orderIndex: 8, slaDays: 0, reminderDays: 0 },
-      { id: "stage_9", name: "Induction", orderIndex: 9, slaDays: 0, reminderDays: 0 },
-      { id: "stage_10", name: "PKWT", orderIndex: 10, slaDays: 0, reminderDays: 0 },
+      { id: "stage_8", name: "Training", orderIndex: 8, slaDays: 30, reminderDays: 3 },
+      { id: "stage_9", name: "Induction", orderIndex: 9, slaDays: 3, reminderDays: 1 },
+      { id: "stage_10", name: "PKWT", orderIndex: 10, slaDays: 1, reminderDays: 1 },
     ];
     for (const st of newStages) {
       const existing = await prisma.masterPipelineStage.findUnique({ where: { id: st.id } });
@@ -705,7 +713,7 @@ export async function updateGlobalSla(payload: { id: string; slaDays: number; re
     const auth = await requireStaffSession()
     if (!auth.authorized) return { success: false, error: auth.error }
     await prisma.$transaction(
-      payload.map(item => 
+      payload.map(item =>
         prisma.masterPipelineStage.update({
           where: { id: item.id },
           data: { slaDays: item.slaDays, reminderDays: item.reminderDays }

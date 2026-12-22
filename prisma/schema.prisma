@@ -272,6 +272,7 @@ model JobOpening {
   kualifikasi        String?
   noFormB1           String?
   requiresBnsp       Boolean           @default(false)
+  allowedEducations  String[]          @default([])
   publishedDate      DateTime?
   slug               String?           @unique
   applications       Application[]

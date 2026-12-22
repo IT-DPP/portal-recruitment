@@ -26,6 +26,9 @@ export default async function JobDetailPage({
       timeline: {
         include: {
           stage: true
+        },
+        orderBy: {
+          stage: { orderIndex: "asc" }
         }
       },
       applications: {
@@ -42,7 +45,7 @@ export default async function JobDetailPage({
     },
   });
 
-  if (!job) {
+  if (!job || job.deletedAt) {
     notFound();
   }
 

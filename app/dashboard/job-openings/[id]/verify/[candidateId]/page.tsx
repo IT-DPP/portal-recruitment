@@ -26,7 +26,22 @@ import {
   Building2,
   MapPin,
   Loader2,
+  Eye,
+  Paperclip,
+  X,
 } from "lucide-react";
+import ChatAttachmentCard from "@/components/chat/ChatAttachmentCard";
+import {
+  getChatAttachmentUploadUrl,
+  sendFloatingChatMessage,
+} from "@/app/actions/floating-chat";
+import {
+  type ChatAttachment,
+  CHAT_ATTACHMENT_ACCEPT,
+  MAX_CHAT_ATTACHMENT_LABEL,
+  formatFileSize,
+  validateChatAttachmentMetadata,
+} from "@/lib/chat-attachments";
 import {
   MASTER_SKEMA_SERTIFIKASI,
   MASTER_REJECTION_MESSAGE,
@@ -34,6 +49,7 @@ import {
 import HiredCandidateStageAccordions from "@/components/dashboard/HiredCandidateStageAccordions";
 import MultipleDocumentStoreWidget from "@/components/dashboard/MultipleDocumentStoreWidget";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { evaluateStageSla } from "@/lib/stage-sla";
 
 export default function AdvancedDocumentVerificationPage({
   params,
@@ -116,6 +132,7 @@ export default function AdvancedDocumentVerificationPage({
     base64: string;
     type: string;
   } | null>(null);
+  const [isSendingOl, setIsSendingOl] = useState(false);
 
   // MCU Form State
   const [mcuDate, setMcuDate] = useState("");
@@ -134,6 +151,7 @@ export default function AdvancedDocumentVerificationPage({
     base64: string;
     type: string;
   } | null>(null);
+  const [isSendingMcuLetter, setIsSendingMcuLetter] = useState(false);
 
   // Training User Form State
   const [trainingDate, setTrainingDate] = useState("");
@@ -242,6 +260,10 @@ export default function AdvancedDocumentVerificationPage({
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [showMessageModal, setShowMessageModal] = useState(false);
   const [messageText, setMessageText] = useState("");
+  const [chatPendingFile, setChatPendingFile] = useState<File | null>(null);
+  const [isSendingChat, setIsSendingChat] = useState(false);
+  const [chatAttachmentError, setChatAttachmentError] = useState("");
+  const chatFileInputRef = React.useRef<HTMLInputElement>(null);
   const [masterRejection, setMasterRejection] = useState<any[]>([]);
   const [showActionModal, setShowActionModal] = useState(false);
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
@@ -772,12 +794,68 @@ export default function AdvancedDocumentVerificationPage({
     currentStageName.toLowerCase().includes("pkwt") ||
     application.currentStageId === "Hired";
 
-  const currentIndex =
-    job.timeline?.findIndex(
-      (t: any) => t.stageId === application.currentStageId,
-    ) ?? -1;
+  const currentStageOrder = isPkwt
+    ? 10
+    : isInduction
+      ? 9
+      : isTrainingUser
+        ? 8
+        : isMcu
+          ? 7
+          : isOfferingLetter
+            ? 6
+            : isUserInterview
+              ? 5
+              : isTestSkill
+                ? 4
+                : isPsikotes
+                  ? 3
+                  : isHrInterview
+                    ? 2
+                    : isAdministration
+                      ? 1
+                      : 0;
+
+  const hasSkillStageInTimeline = Array.isArray(job?.timeline)
+    ? job.timeline.some(
+        (t: any) =>
+          t.stageId === "stage_4" ||
+          (t.stage?.name || "").toLowerCase().includes("skill") ||
+          (t.stage?.name || "").toLowerCase().includes("technical"),
+      )
+    : false;
+  const jobRequiresSkillTest =
+    job?.requiresSkillTest !== undefined
+      ? Boolean(job.requiresSkillTest)
+      : hasSkillStageInTimeline || true;
+
+  const effectiveTimeline = (Array.isArray(job?.timeline) ? job.timeline : [])
+    .filter((t: any) => {
+      if (job?.requiresSkillTest === false) {
+        const isSkillStage =
+          t.stageId === "stage_4" ||
+          (t.stage?.name || "").toLowerCase().includes("skill") ||
+          (t.stage?.name || "").toLowerCase().includes("technical");
+        return !isSkillStage;
+      }
+      return true;
+    })
+    .slice()
+    .sort(
+      (a: any, b: any) =>
+        (a.stage?.orderIndex ?? 0) - (b.stage?.orderIndex ?? 0),
+    );
+
+  const currentIndex = effectiveTimeline.findIndex(
+    (t: any) => t.stageId === application.currentStageId,
+  );
   const isLastStage =
-    currentIndex !== -1 && currentIndex + 1 >= (job.timeline?.length || 0);
+    currentIndex !== -1 && currentIndex + 1 >= effectiveTimeline.length;
+  const currentStageSla = evaluateStageSla({
+    stageId: application.currentStageId,
+    timeline: effectiveTimeline,
+    isCurrent: !isArchived && !isCandidateHired,
+  });
 
   const uploadPendingFile = async (fileObj: any) => {
     if (fileObj && fileObj.file instanceof File && !fileObj.objectKey) {
@@ -1003,13 +1081,16 @@ export default function AdvancedDocumentVerificationPage({
         ...(application?.offeringLetter || {}),
         date: offeringDate,
         file: offeringFile,
+        sentToCandidate: Boolean(application?.offeringLetter?.sentToCandidate),
       };
     } else if (isMcu) {
       updatedApp.mcu = {
+        ...(application?.mcu || {}),
         date: mcuDate,
         pengantarFile: mcuPengantarFile,
         hasilFile: mcuHasilFile,
         followUpFile: mcuFollowUpFile,
+        sentToCandidate: Boolean(application?.mcu?.sentToCandidate),
       };
     } else if (isTrainingUser) {
       const latestTrainingFile =
@@ -1106,13 +1187,16 @@ export default function AdvancedDocumentVerificationPage({
         ...(application?.offeringLetter || {}),
         date: offeringDate,
         file: offeringFile,
+        sentToCandidate: Boolean(application?.offeringLetter?.sentToCandidate),
       };
     } else if (isMcu) {
       updatedApp.mcu = {
+        ...(application?.mcu || {}),
         date: mcuDate,
         pengantarFile: mcuPengantarFile,
         hasilFile: mcuHasilFile,
         followUpFile: mcuFollowUpFile,
+        sentToCandidate: Boolean(application?.mcu?.sentToCandidate),
       };
     } else if (isTrainingUser) {
       const latestTrainingFile =
@@ -1152,6 +1236,109 @@ export default function AdvancedDocumentVerificationPage({
     }
   };
 
+  const hasCandidateMcuResult = Boolean(application?.mcu?.candidateProof?.file);
+  const isMcuLetterSent = Boolean(
+    application?.mcu?.sentToCandidate === true ||
+      application?.mcu?.sentAt ||
+      hasCandidateMcuResult ||
+      (application?.mcu?.sentToCandidate !== false &&
+        Boolean(application?.mcu?.pengantarFile)),
+  );
+
+  const handleSendMcuLetter = async () => {
+    if (!mcuDate) {
+      window.alert(
+        "Harap isi Tanggal Pelaksanaan MCU terlebih dahulu sebelum mengirim surat ke pelamar.",
+      );
+      return;
+    }
+    if (!mcuPengantarFile) {
+      window.alert(
+        "Harap unggah Surat Pengantar MCU terlebih dahulu sebelum mengirim ke pelamar.",
+      );
+      return;
+    }
+
+    setIsSendingMcuLetter(true);
+    try {
+      const sentAt = new Date().toISOString();
+      const updatedApp = {
+        ...application,
+        mcu: {
+          ...(application?.mcu || {}),
+          date: mcuDate,
+          pengantarFile: mcuPengantarFile,
+          hasilFile: mcuHasilFile,
+          followUpFile: mcuFollowUpFile,
+          sentToCandidate: true,
+          sentAt,
+        },
+      };
+
+      const success = await safeSaveApplications(updatedApp, false);
+      if (success) {
+        window.alert(
+          "Surat Pengantar MCU berhasil dikirim kepada pelamar. Menunggu pelamar mengunggah Hasil MCU.",
+        );
+      }
+    } finally {
+      setIsSendingMcuLetter(false);
+    }
+  };
+
+  const isOfferingSentToCandidate = Boolean(
+    application?.offeringLetter?.sentToCandidate === true ||
+      application?.offeringLetter?.sentAt ||
+      (application?.offeringLetter?.sentToCandidate !== false &&
+        Boolean(application?.offeringLetter?.file)),
+  );
+
+  const handleSendOfferingLetter = async () => {
+    if (!offeringDate) {
+      window.alert(
+        "Harap isi Tanggal Offering Letter terlebih dahulu sebelum mengirim ke pelamar.",
+      );
+      return;
+    }
+    if (!offeringFile) {
+      window.alert(
+        "Harap unggah Dokumen Offering Letter terlebih dahulu sebelum mengirim ke pelamar.",
+      );
+      return;
+    }
+
+    setIsSendingOl(true);
+    try {
+      const sentAt = new Date().toISOString();
+      const existingResponse = application?.offeringLetter?.candidateResponse;
+      const nextResponse =
+        existingResponse?.status === "ACCEPTED"
+          ? existingResponse
+          : { status: "PENDING" };
+
+      const updatedApp = {
+        ...application,
+        offeringLetter: {
+          ...(application?.offeringLetter || {}),
+          date: offeringDate,
+          file: offeringFile,
+          sentToCandidate: true,
+          sentAt,
+          candidateResponse: nextResponse,
+        },
+      };
+
+      const success = await safeSaveApplications(updatedApp, false);
+      if (success) {
+        window.alert(
+          "Dokumen Offering Letter berhasil dikirim kepada pelamar. Menunggu konfirmasi & tanda tangan kandidat.",
+        );
+      }
+    } finally {
+      setIsSendingOl(false);
+    }
+  };
+
   const getActorInfo = () => {
     let actor = "System";
     let actorEmail = "";
@@ -1174,9 +1361,10 @@ export default function AdvancedDocumentVerificationPage({
       );
       if (!res.ok) {
         const errorData = await res.json().catch(() => null);
-        throw new Error(
+        window.alert(
           errorData?.message || "Gagal mengunduh berkas ZIP dokumen.",
         );
+        return;
       }
 
       const blob = await res.blob();
@@ -1290,12 +1478,6 @@ export default function AdvancedDocumentVerificationPage({
     }
 
     if (isOfferingLetter) {
-      if (!offeringDate || !offeringFile) {
-        window.alert(
-          "Anda harus melengkapi seluruh form pada stage Offering Letter (Tanggal dan File Offering) sebelum melanjutkan ke tahap berikutnya.",
-        );
-        return;
-      }
       const candidateResp =
         application?.offeringLetter?.candidateResponse ||
         (application?.stageData
@@ -1304,6 +1486,15 @@ export default function AdvancedDocumentVerificationPage({
                 ?.candidateResponse
             : application.stageData.offeringLetter?.candidateResponse
           : null);
+      const hasSignedOl =
+        candidateResp?.status === "ACCEPTED" && Boolean(candidateResp?.signedFile);
+
+      if (!hasSignedOl && (!offeringDate || !offeringFile)) {
+        window.alert(
+          "Anda harus melengkapi seluruh form pada stage Offering Letter (Tanggal dan File Offering) sebelum melanjutkan ke tahap berikutnya.",
+        );
+        return;
+      }
       if (candidateResp?.status !== "ACCEPTED") {
         window.alert(
           "Kandidat belum menyetujui dan menandatangani Offering Letter. Anda tidak dapat memindahkan kandidat ke tahap berikutnya sebelum ada konfirmasi resmi dari kandidat.",
@@ -1313,9 +1504,16 @@ export default function AdvancedDocumentVerificationPage({
     }
 
     if (isMcu) {
-      if (!mcuDate || !mcuPengantarFile || !mcuHasilFile) {
+      const hasCandidateResult = Boolean(application?.mcu?.candidateProof?.file);
+      if (!hasCandidateResult && (!mcuDate || !mcuPengantarFile)) {
         window.alert(
-          "Anda harus melengkapi seluruh form pada stage MCU (Tanggal, Surat Pengantar, dan Hasil MCU) sebelum melanjutkan ke tahap berikutnya.",
+          "Harap lengkapi Tanggal Pelaksanaan MCU dan kirim Surat Pengantar MCU kepada pelamar terlebih dahulu.",
+        );
+        return;
+      }
+      if (!hasCandidateResult && !mcuHasilFile) {
+        window.alert(
+          "Kandidat belum mengunggah Hasil MCU. Pemindahan ke tahap Training dikunci hingga kandidat mengirimkan Hasil MCU.",
         );
         return;
       }
@@ -1353,11 +1551,11 @@ export default function AdvancedDocumentVerificationPage({
     }
 
     await handleSaveDraftSilent();
-    const currentIndex = job.timeline?.findIndex(
+    const activeIdx = effectiveTimeline.findIndex(
       (t: any) => t.stageId === application.currentStageId,
     );
-    if (currentIndex !== -1 && currentIndex + 1 < job.timeline.length) {
-      const nextStage = job.timeline[currentIndex + 1];
+    if (activeIdx !== -1 && activeIdx + 1 < effectiveTimeline.length) {
+      const nextStage = effectiveTimeline[activeIdx + 1];
       const { updateApplicationStage } = await import("@/app/actions/job");
       const res = await updateApplicationStage(
         application.id,
@@ -1496,25 +1694,84 @@ export default function AdvancedDocumentVerificationPage({
     }
   };
 
+  const handleChatFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const check = validateChatAttachmentMetadata(file.name, file.type, file.size);
+    if (!check.valid) {
+      setChatAttachmentError(check.error);
+      return;
+    }
+    setChatAttachmentError("");
+    setChatPendingFile(file);
+  };
+
   const handleSendMessage = async () => {
-    if (!messageText.trim()) return;
+    if ((!messageText.trim() && !chatPendingFile) || isSendingChat || !application?.id) return;
 
-    const newMessage = {
-      stage: application.currentStageId,
-      text: messageText,
-      date: new Date().toISOString(),
-    };
+    setIsSendingChat(true);
+    setChatAttachmentError("");
 
-    const updatedApp = {
-      ...application,
-      messages: [...(application.messages || []), newMessage],
-    };
+    try {
+      let uploadedAttachment: ChatAttachment | undefined;
 
-    const success = await safeSaveApplications(updatedApp);
-    if (success) {
-      window.alert("Pesan berhasil dikirim ke kandidat.");
-      setShowMessageModal(false);
-      setMessageText("");
+      if (chatPendingFile) {
+        const upMeta = await getChatAttachmentUploadUrl(
+          application.id,
+          chatPendingFile.name,
+          chatPendingFile.type,
+          chatPendingFile.size
+        );
+        if (!upMeta.success || !upMeta.uploadUrl || !upMeta.objectKey || !upMeta.publicUrl) {
+          setChatAttachmentError(upMeta.error || "Gagal menyiapkan upload file.");
+          return;
+        }
+        const putRes = await fetch(upMeta.uploadUrl, {
+          method: "PUT",
+          body: chatPendingFile,
+          headers: {
+            "Content-Type": upMeta.mimeType || chatPendingFile.type || "application/octet-stream",
+          },
+        });
+        if (!putRes.ok) {
+          const errText = await putRes.text().catch(() => "");
+          setChatAttachmentError(errText || "Gagal mengunggah file lampiran.");
+          return;
+        }
+        uploadedAttachment = {
+          name: chatPendingFile.name,
+          objectKey: upMeta.objectKey,
+          url: upMeta.publicUrl,
+          type: upMeta.mimeType || chatPendingFile.type || "application/octet-stream",
+          sizeBytes: chatPendingFile.size,
+        };
+      }
+
+      const res = await sendFloatingChatMessage(
+        application.id,
+        messageText.trim(),
+        uploadedAttachment
+      );
+      if (res.success && res.message) {
+        setApplication((prev: any) =>
+          prev
+            ? {
+                ...prev,
+                messages: [...(prev.messages || []), res.message],
+              }
+            : prev
+        );
+        setShowMessageModal(false);
+        setMessageText("");
+        setChatPendingFile(null);
+      } else {
+        setChatAttachmentError(res.error || "Gagal mengirim pesan.");
+      }
+    } catch (err: any) {
+      setChatAttachmentError(err?.message || "Terjadi kesalahan saat mengirim pesan.");
+    } finally {
+      setIsSendingChat(false);
     }
   };
 
@@ -2187,6 +2444,13 @@ export default function AdvancedDocumentVerificationPage({
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700 border border-blue-200 uppercase tracking-wide">
                   Hired (Onboarding)
                 </span>
+              ) : currentStageSla.isOverdue ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700 border border-red-200 uppercase tracking-wide">
+                  <AlertCircle className="w-3 h-3" /> SLA Overdue
+                  {currentStageSla.overdueDays > 0
+                    ? ` H+${currentStageSla.overdueDays}`
+                    : ""}
+                </span>
               ) : null}
               {profile?.isBlacklisted && (
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-white uppercase tracking-wide">
@@ -2270,6 +2534,76 @@ export default function AdvancedDocumentVerificationPage({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left Column */}
         <div className="space-y-6 flex flex-col">
+          {/* Progressive Track Record Accordions for Active (Pre-Hired) Stages */}
+          {!isCandidateHired && currentStageOrder > 1 && (
+            <HiredCandidateStageAccordions
+              key={`progress-${application.currentStageId}`}
+              mode="progress"
+              maxVisibleStage={currentStageOrder - 1}
+              currentStageId={application.currentStageId}
+              currentStageLabel={currentStageName}
+              application={application}
+              jobTimeline={effectiveTimeline}
+              history={application.history || []}
+              requiresBnsp={jobRequiresBnsp}
+              requiresSkillTest={jobRequiresSkillTest}
+              bnspData={{
+                skema,
+                certNumber,
+                issueDate,
+                expiryDate,
+                isApproved,
+                file: bnspFile,
+              }}
+              hrInterviewData={{
+                result: interviewResult,
+                date: interviewDate,
+                feedback: interviewFeedback,
+                file: interviewFile,
+                resultFile: interviewResultFile,
+              }}
+              psikotesData={{
+                result: psikotesResult,
+                date: psikotesDate,
+                file: psikotesFile,
+              }}
+              testSkillData={{
+                date: testSkillDate,
+                videoLink: testSkillVideoLink,
+                proofs: testSkillProofs,
+                resultFile: testSkillResultFile,
+              }}
+              userInterviewData={{
+                result: userInterviewResult,
+                date: userInterviewDate,
+                feedback: userInterviewFeedback,
+                file: userInterviewFile,
+              }}
+              offeringData={{
+                date: offeringDate,
+                file: offeringFile,
+              }}
+              mcuData={{
+                date: mcuDate,
+                pengantarFile: mcuPengantarFile,
+                hasilFile: mcuHasilFile,
+                followUpFile: mcuFollowUpFile,
+              }}
+              trainingData={{
+                date: trainingDate,
+                history: trainingHistory,
+              }}
+              inductionData={{
+                date: inductionDate,
+                history: inductionHistory,
+              }}
+              trainingDocs={trainingDocs}
+              inductionDocs={inductionDocs}
+              pkwtDocs={pkwtDocs}
+              onPreviewFile={handleOpenDocumentPreview}
+            />
+          )}
+
           {/* Section 1: Full Accordion for Hired Candidates OR Dynamic based on Stage */}
           <fieldset
             disabled={isArchived}
@@ -2278,8 +2612,11 @@ export default function AdvancedDocumentVerificationPage({
           {isCandidateHired ? (
             <HiredCandidateStageAccordions
               application={application}
+              jobTimeline={effectiveTimeline}
+              history={application.history || []}
               currentStageId={application.currentStageId}
               requiresBnsp={jobRequiresBnsp}
+              requiresSkillTest={jobRequiresSkillTest}
               bnspData={{
                 skema,
                 certNumber,
@@ -3168,25 +3505,36 @@ export default function AdvancedDocumentVerificationPage({
                 Letter Assessment
               </h3>
 
-              {/* Candidate Response Status Banner */}
-              {(!application?.offeringLetter?.candidateResponse ||
-                application?.offeringLetter?.candidateResponse?.status ===
-                  "PENDING") && (
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-4">
-                  <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
-                    <Lock className="w-5 h-5 text-amber-600 shrink-0" />
-                    <span>
-                      Menunggu Konfirmasi & Tanda Tangan Offering Letter dari
-                      Kandidat
-                    </span>
+              {/* Candidate Response Status Banner — hanya tampil setelah OL dikirim ke pelamar */}
+              {isOfferingSentToCandidate &&
+                (!application?.offeringLetter?.candidateResponse ||
+                  application?.offeringLetter?.candidateResponse?.status ===
+                    "PENDING") && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-4">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
+                        <Lock className="w-5 h-5 text-amber-600 shrink-0" />
+                        <span>
+                          Menunggu Konfirmasi & Tanda Tangan Offering Letter dari
+                          Kandidat
+                        </span>
+                      </div>
+                      {application?.offeringLetter?.sentAt && (
+                        <span className="text-xs text-amber-700 font-mono">
+                          Dikirim:{" "}
+                          {new Date(
+                            application.offeringLetter.sentAt,
+                          ).toLocaleString("id-ID")}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+                      Kandidat belum menyetujui atau menandatangani dokumen
+                      Offering Letter. Pemindahan ke tahap seleksi berikutnya
+                      dikunci sampai kandidat mengirimkan persetujuan resmi.
+                    </p>
                   </div>
-                  <p className="text-xs text-amber-800 mt-1 leading-relaxed">
-                    Kandidat belum menyetujui atau menandatangani dokumen
-                    Offering Letter. Pemindahan ke tahap seleksi berikutnya
-                    dikunci sampai kandidat mengirimkan persetujuan resmi.
-                  </p>
-                </div>
-              )}
+                )}
 
               {application?.offeringLetter?.candidateResponse && (
                 <div className="mb-4">
@@ -3216,7 +3564,7 @@ export default function AdvancedDocumentVerificationPage({
                       )}
                       {application.offeringLetter.candidateResponse
                         .signedFile && (
-                        <div className="mt-3 flex items-center justify-between bg-white p-3 rounded-lg border border-emerald-200">
+                        <div className="mt-3 flex items-center justify-between gap-3 bg-white p-3 rounded-lg border border-emerald-200">
                           <div className="flex items-center gap-2 min-w-0">
                             <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
                             <span className="text-xs font-bold text-gray-900 truncate">
@@ -3226,18 +3574,43 @@ export default function AdvancedDocumentVerificationPage({
                               }
                             </span>
                           </div>
-                          <a
-                            href={
-                              application.offeringLetter.candidateResponse
-                                .signedFile.base64 ||
-                              `/api/file?key=${encodeURIComponent(application.offeringLetter.candidateResponse.signedFile.objectKey || "")}`
-                            }
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3 py-1.5 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-colors flex items-center gap-1.5 shrink-0 shadow-sm"
-                          >
-                            <Download className="w-3.5 h-3.5" /> Unduh Signed OL
-                          </a>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const signedFile =
+                                  application.offeringLetter.candidateResponse
+                                    .signedFile;
+                                const resolvedUrl = signedFile.objectKey
+                                  ? `/api/file?key=${encodeURIComponent(signedFile.objectKey)}`
+                                  : signedFile.url || signedFile.base64;
+                                handleOpenDocumentPreview({
+                                  name:
+                                    signedFile.name ||
+                                    "Signed_Offering_Letter.pdf",
+                                  url: resolvedUrl,
+                                  base64: signedFile.base64,
+                                  type: signedFile.type,
+                                });
+                              }}
+                              className="px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-1.5 shrink-0 shadow-sm cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" /> Preview
+                            </button>
+                            <a
+                              href={
+                                application.offeringLetter.candidateResponse
+                                  .signedFile.base64 ||
+                                `/api/file?key=${encodeURIComponent(application.offeringLetter.candidateResponse.signedFile.objectKey || "")}`
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-1.5 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-colors flex items-center gap-1.5 shrink-0 shadow-sm"
+                            >
+                              <Download className="w-3.5 h-3.5" /> Unduh Signed
+                              OL
+                            </a>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -3408,76 +3781,112 @@ export default function AdvancedDocumentVerificationPage({
                 </div>
               )}
 
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
-                    Tanggal Offering Letter{" "}
-                    <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    value={offeringDate}
-                    onChange={(e) => setOfferingDate(e.target.value)}
-                    className="w-full px-4 py-2.5 border border-outline-variant rounded-xl text-sm focus:ring-1 focus:ring-primary focus:border-primary outline-none text-black"
-                  />
-                </div>
-
-                <div className="border-t border-table-border pt-4 mt-4">
-                  <label className="block text-sm font-bold text-black mb-3">
-                    Upload Dokumen Offering Letter{" "}
-                    <span className="text-red-500">*</span>
-                  </label>
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                    onDrop={handleOfferingFileDrop}
-                    className="relative border-2 border-dashed border-outline-variant hover:border-primary/50 hover:bg-surface-container-low transition-colors rounded-xl p-8 flex flex-col items-center justify-center text-center bg-surface-container-lowest"
-                  >
+              {!(
+                application?.offeringLetter?.candidateResponse?.status ===
+                  "ACCEPTED" &&
+                application?.offeringLetter?.candidateResponse?.signedFile
+              ) && (
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
+                      Tanggal Offering Letter{" "}
+                      <span className="text-red-500">*</span>
+                    </label>
                     <input
-                      type="file"
-                      className="absolute inset-0 opacity-0 cursor-pointer"
-                      accept=".pdf, .png, .jpg, .jpeg"
-                      onChange={handleOfferingFileUpload}
+                      type="date"
+                      value={offeringDate}
+                      onChange={(e) => setOfferingDate(e.target.value)}
+                      className="w-full px-4 py-2.5 border border-outline-variant rounded-xl text-sm focus:ring-1 focus:ring-primary focus:border-primary outline-none text-black"
                     />
-                    <UploadCloud className="w-10 h-10 text-on-surface-variant mb-3" />
-                    <p className="text-base font-semibold text-black mb-1">
-                      Drag & Drop file offering letter
-                    </p>
-                    <p className="text-sm text-on-surface-variant">
-                      atau klik area ini untuk menelusuri komputer Anda
-                    </p>
-                    <p className="text-xs text-on-surface-variant mt-2 font-mono">
-                      PDF, PNG, JPG, JPEG (Max 2MB)
-                    </p>
                   </div>
 
-                  {offeringFile && (
-                    <div className="mt-4 border border-outline-variant rounded-xl overflow-hidden h-[300px] relative group">
-                      {offeringFile.type === "application/pdf" ? (
-                        <iframe
-                          src={offeringFile.base64}
-                          className="w-full h-full border-none bg-white"
-                          title="Dokumen Offering Letter"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-2">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={offeringFile.base64}
-                            alt="Offering Letter"
-                            className="max-w-full max-h-full object-contain"
-                          />
-                        </div>
-                      )}
-                      <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-xs px-3 py-2 truncate backdrop-blur-sm">
-                        {offeringFile.name}
-                      </div>
+                  <div className="border-t border-table-border pt-4 mt-4">
+                    <label className="block text-sm font-bold text-black mb-3">
+                      Upload Dokumen Offering Letter{" "}
+                      <span className="text-red-500">*</span>
+                    </label>
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }}
+                      onDrop={handleOfferingFileDrop}
+                      className="relative border-2 border-dashed border-outline-variant hover:border-primary/50 hover:bg-surface-container-low transition-colors rounded-xl p-8 flex flex-col items-center justify-center text-center bg-surface-container-lowest"
+                    >
+                      <input
+                        type="file"
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                        accept=".pdf, .png, .jpg, .jpeg"
+                        onChange={handleOfferingFileUpload}
+                      />
+                      <UploadCloud className="w-10 h-10 text-on-surface-variant mb-3" />
+                      <p className="text-base font-semibold text-black mb-1">
+                        Drag & Drop file offering letter
+                      </p>
+                      <p className="text-sm text-on-surface-variant">
+                        atau klik area ini untuk menelusuri komputer Anda
+                      </p>
+                      <p className="text-xs text-on-surface-variant mt-2 font-mono">
+                        PDF, PNG, JPG, JPEG (Max 2MB)
+                      </p>
                     </div>
-                  )}
+
+                    {offeringFile && (
+                      <div className="mt-4 border border-outline-variant rounded-xl overflow-hidden h-[300px] relative group">
+                        {offeringFile.type === "application/pdf" ? (
+                          <iframe
+                            src={offeringFile.base64}
+                            className="w-full h-full border-none bg-white"
+                            title="Dokumen Offering Letter"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-2">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={offeringFile.base64}
+                              alt="Offering Letter"
+                              className="max-w-full max-h-full object-contain"
+                            />
+                          </div>
+                        )}
+                        <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-xs px-3 py-2 truncate backdrop-blur-sm">
+                          {offeringFile.name}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-4 mt-4 border-t border-table-border flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-on-surface-variant flex-1 min-w-[200px]">
+                      {isOfferingSentToCandidate
+                        ? application?.offeringLetter?.sentAt
+                          ? `Offering Letter telah dikirim kepada pelamar pada ${new Date(application.offeringLetter.sentAt).toLocaleString("id-ID")}. Anda dapat mengganti file lalu klik Kirim Ulang OL jika diperlukan.`
+                          : "Offering Letter telah dikirim kepada pelamar."
+                        : "Setelah mengisi tanggal dan mengunggah dokumen, klik tombol Kirim OL untuk mengirimkan Offering Letter kepada pelamar."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleSendOfferingLetter}
+                      disabled={isSendingOl || isArchived}
+                      className="px-5 py-2.5 bg-primary hover:bg-primary-container text-white font-bold rounded-xl text-sm transition-colors flex items-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                    >
+                      {isSendingOl ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" /> Mengirim
+                          OL...
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-4 h-4" />{" "}
+                          {isOfferingSentToCandidate
+                            ? "Kirim Ulang OL"
+                            : "Kirim OL"}
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           ) : isMcu ? (
             <div className="bg-white rounded-2xl shadow-sm border border-table-border p-6 flex-1">
@@ -3486,172 +3895,211 @@ export default function AdvancedDocumentVerificationPage({
                 Verification Details
               </h3>
 
-              {/* Candidate MCU Proof Banner */}
-              {application?.mcu?.candidateProof?.file && (
-                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-blue-900 font-bold text-sm">
-                      <CheckCircle className="w-5 h-5 text-blue-600" />
+              {/* Waiting Notification Banner — hanya tampil setelah Surat Pengantar MCU dikirim & pelamar belum unggah Hasil MCU */}
+              {isMcuLetterSent && !hasCandidateMcuResult && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-4">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
+                      <Lock className="w-5 h-5 text-amber-600 shrink-0" />
                       <span>
-                        Kandidat Mengunggah Bukti Kehadiran / Kwitansi MCU
+                        Menunggu Hasil Medical Check-Up (MCU) dari Kandidat
                       </span>
                     </div>
-                    <span className="text-xs text-blue-600 font-mono">
-                      {new Date(
-                        application.mcu.candidateProof.uploadedAt,
-                      ).toLocaleString("id-ID")}
-                    </span>
+                    {application?.mcu?.sentAt && (
+                      <span className="text-xs text-amber-700 font-mono">
+                        Dikirim:{" "}
+                        {new Date(application.mcu.sentAt).toLocaleString(
+                          "id-ID",
+                        )}
+                      </span>
+                    )}
                   </div>
-                  {application.mcu.candidateProof.notes && (
-                    <p className="text-xs text-blue-800 mt-2 bg-white/70 p-2.5 rounded-lg border border-blue-100">
+                  <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+                    Surat Pengantar MCU telah dikirim kepada kandidat. Pemindahan
+                    ke tahap seleksi berikutnya dikunci sampai kandidat
+                    mengunggah berkas Hasil MCU melalui portal pelamar.
+                  </p>
+                </div>
+              )}
+
+              {/* Candidate MCU Result Banner — persis seperti Offering Letter saat kandidat sudah mengunggah Hasil MCU */}
+              {hasCandidateMcuResult && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm">
+                      <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <span>
+                        Kandidat Mengunggah Hasil MCU (Hasil MCU Telah Diterima)
+                      </span>
+                    </div>
+                    {application?.mcu?.candidateProof?.uploadedAt && (
+                      <span className="text-xs text-emerald-600 font-mono">
+                        {new Date(
+                          application.mcu.candidateProof.uploadedAt,
+                        ).toLocaleString("id-ID")}
+                      </span>
+                    )}
+                  </div>
+                  {application?.mcu?.candidateProof?.notes && (
+                    <p className="text-xs text-emerald-700 mt-2 bg-white/70 p-2.5 rounded-lg border border-emerald-100">
                       <strong>Catatan Kandidat:</strong>{" "}
                       {application.mcu.candidateProof.notes}
                     </p>
                   )}
-                  <div className="mt-3 flex items-center justify-between bg-white p-3 rounded-lg border border-blue-200">
+                  <div className="mt-3 flex items-center justify-between gap-3 bg-white p-3 rounded-lg border border-emerald-200">
                     <div className="flex items-center gap-2 min-w-0">
-                      <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                      <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
                       <span className="text-xs font-bold text-gray-900 truncate">
                         {application.mcu.candidateProof.file.name}
                       </span>
                     </div>
-                    <a
-                      href={
-                        application.mcu.candidateProof.file.base64 ||
-                        `/api/file?key=${encodeURIComponent(application.mcu.candidateProof.file.objectKey || "")}`
-                      }
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-1.5 bg-primary text-white text-xs font-bold rounded-lg hover:bg-primary-container transition-colors flex items-center gap-1.5 shrink-0 shadow-sm"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Unduh Bukti MCU
-                    </a>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mcuFile = application.mcu.candidateProof.file;
+                          const resolvedUrl = mcuFile.objectKey
+                            ? `/api/file?key=${encodeURIComponent(mcuFile.objectKey)}`
+                            : mcuFile.url || mcuFile.base64;
+                          handleOpenDocumentPreview({
+                            name: mcuFile.name || "Hasil_MCU.pdf",
+                            url: resolvedUrl,
+                            base64: mcuFile.base64,
+                            type: mcuFile.type,
+                          });
+                        }}
+                        className="px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-1.5 shrink-0 shadow-sm cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> Preview MCU
+                      </button>
+                      <a
+                        href={
+                          application.mcu.candidateProof.file.base64 ||
+                          `/api/file?key=${encodeURIComponent(application.mcu.candidateProof.file.objectKey || "")}`
+                        }
+                        download={
+                          application.mcu.candidateProof.file.name ||
+                          "Hasil_MCU.pdf"
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-colors flex items-center gap-1.5 shrink-0 shadow-sm"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Unduh MCU
+                      </a>
+                    </div>
                   </div>
                 </div>
               )}
 
               <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
-                    Tanggal Pelaksanaan MCU{" "}
-                    <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    value={mcuDate}
-                    onChange={(e) => setMcuDate(e.target.value)}
-                    className="w-full px-4 py-2.5 border border-outline-variant rounded-xl text-sm focus:ring-1 focus:ring-primary focus:border-primary outline-none text-black"
-                  />
-                </div>
+                {!hasCandidateMcuResult && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
+                        Tanggal Pelaksanaan MCU{" "}
+                        <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={mcuDate}
+                        onChange={(e) => setMcuDate(e.target.value)}
+                        className="w-full px-4 py-2.5 border border-outline-variant rounded-xl text-sm focus:ring-1 focus:ring-primary focus:border-primary outline-none text-black"
+                      />
+                    </div>
+
+                    <div className="border-t border-table-border pt-4 mt-4">
+                      {/* Pengantar MCU */}
+                      <div>
+                        <label className="block text-sm font-bold text-black mb-3">
+                          Surat Pengantar MCU{" "}
+                          <span className="text-red-500">*</span>
+                        </label>
+                        <div
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                          }}
+                          onDrop={handleMcuPengantarFileDrop}
+                          className="relative border-2 border-dashed border-outline-variant hover:border-primary/50 hover:bg-surface-container-low transition-colors rounded-xl p-8 flex flex-col items-center justify-center text-center bg-surface-container-lowest"
+                        >
+                          <input
+                            type="file"
+                            className="absolute inset-0 opacity-0 cursor-pointer"
+                            accept=".pdf, .png, .jpg, .jpeg"
+                            onChange={handleMcuPengantarFileUpload}
+                          />
+                          <UploadCloud className="w-10 h-10 text-on-surface-variant mb-3" />
+                          <p className="text-base font-semibold text-black mb-1">
+                            Drag & Drop surat pengantar MCU
+                          </p>
+                          <p className="text-sm text-on-surface-variant">
+                            atau klik area ini untuk menelusuri komputer Anda
+                          </p>
+                          <p className="text-xs text-on-surface-variant mt-2 font-mono">
+                            PDF, PNG, JPG, JPEG (Max 2MB)
+                          </p>
+                        </div>
+
+                        {mcuPengantarFile && (
+                          <div className="mt-4 border border-outline-variant rounded-xl overflow-hidden h-[300px] relative group">
+                            {mcuPengantarFile.type === "application/pdf" ? (
+                              <iframe
+                                src={mcuPengantarFile.base64}
+                                className="w-full h-full border-none bg-white"
+                                title="Surat Pengantar MCU"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-2">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={mcuPengantarFile.base64}
+                                  alt="Pengantar MCU"
+                                  className="max-w-full max-h-full object-contain"
+                                />
+                              </div>
+                            )}
+                            <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-xs px-3 py-2 truncate backdrop-blur-sm">
+                              {mcuPengantarFile.name}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-4 mt-4 border-t border-table-border flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-xs text-on-surface-variant flex-1 min-w-[200px]">
+                          {isMcuLetterSent
+                            ? application?.mcu?.sentAt
+                              ? `Surat Pengantar MCU telah dikirim kepada pelamar pada ${new Date(application.mcu.sentAt).toLocaleString("id-ID")}. Anda dapat mengganti file lalu klik Kirim Ulang Surat jika diperlukan.`
+                              : "Surat Pengantar MCU telah dikirim kepada pelamar."
+                            : "Setelah mengisi tanggal dan mengunggah Surat Pengantar MCU, klik tombol Kirim Surat untuk mengirimkannya kepada pelamar."}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleSendMcuLetter}
+                          disabled={isSendingMcuLetter || isArchived}
+                          className="px-5 py-2.5 bg-primary hover:bg-primary-container text-white font-bold rounded-xl text-sm transition-colors flex items-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                        >
+                          {isSendingMcuLetter ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" />{" "}
+                              Mengirim Surat...
+                            </>
+                          ) : (
+                            <>
+                              <Send className="w-4 h-4" />{" "}
+                              {isMcuLetterSent
+                                ? "Kirim Ulang Surat"
+                                : "Kirim Surat"}
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 <div className="border-t border-table-border pt-4 mt-4 flex flex-col gap-6">
-                  {/* Pengantar MCU */}
-                  <div>
-                    <label className="block text-xs font-bold text-black mb-3">
-                      Surat Pengantar MCU{" "}
-                      <span className="text-red-500">*</span>
-                    </label>
-                    <div
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                      }}
-                      onDrop={handleMcuPengantarFileDrop}
-                      className="relative border-2 border-dashed border-outline-variant hover:border-primary/50 hover:bg-surface-container-low transition-colors rounded-xl p-4 flex flex-col items-center justify-center text-center bg-surface-container-lowest"
-                    >
-                      <input
-                        type="file"
-                        className="absolute inset-0 opacity-0 cursor-pointer"
-                        accept=".pdf, .png, .jpg, .jpeg"
-                        onChange={handleMcuPengantarFileUpload}
-                      />
-                      <UploadCloud className="w-6 h-6 text-on-surface-variant mb-2" />
-                      <p className="text-xs font-semibold text-black">
-                        Upload / Drop File
-                      </p>
-                      <p className="text-[10px] text-on-surface-variant mt-1 font-mono">
-                        Max 2MB
-                      </p>
-                    </div>
-
-                    {mcuPengantarFile && (
-                      <div className="mt-2 border border-outline-variant rounded-xl overflow-hidden h-[250px] relative group">
-                        {mcuPengantarFile.type === "application/pdf" ? (
-                          <iframe
-                            src={mcuPengantarFile.base64}
-                            className="w-full h-full border-none bg-white"
-                            title="Surat Pengantar MCU"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-1">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={mcuPengantarFile.base64}
-                              alt="Pengantar MCU"
-                              className="max-w-full max-h-full object-contain"
-                            />
-                          </div>
-                        )}
-                        <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-[10px] px-2 py-1 truncate backdrop-blur-sm">
-                          {mcuPengantarFile.name}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Hasil MCU */}
-                  <div>
-                    <label className="block text-xs font-bold text-black mb-3">
-                      Hasil MCU
-                    </label>
-                    <div
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                      }}
-                      onDrop={handleMcuHasilFileDrop}
-                      className="relative border-2 border-dashed border-outline-variant hover:border-primary/50 hover:bg-surface-container-low transition-colors rounded-xl p-4 flex flex-col items-center justify-center text-center bg-surface-container-lowest"
-                    >
-                      <input
-                        type="file"
-                        className="absolute inset-0 opacity-0 cursor-pointer"
-                        accept=".pdf, .png, .jpg, .jpeg"
-                        onChange={handleMcuHasilFileUpload}
-                      />
-                      <UploadCloud className="w-6 h-6 text-on-surface-variant mb-2" />
-                      <p className="text-xs font-semibold text-black">
-                        Upload / Drop File
-                      </p>
-                      <p className="text-[10px] text-on-surface-variant mt-1 font-mono">
-                        Max 2MB
-                      </p>
-                    </div>
-
-                    {mcuHasilFile && (
-                      <div className="mt-2 border border-outline-variant rounded-xl overflow-hidden h-[250px] relative group">
-                        {mcuHasilFile.type === "application/pdf" ? (
-                          <iframe
-                            src={mcuHasilFile.base64}
-                            className="w-full h-full border-none bg-white"
-                            title="Hasil MCU"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-1">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={mcuHasilFile.base64}
-                              alt="Hasil MCU"
-                              className="max-w-full max-h-full object-contain"
-                            />
-                          </div>
-                        )}
-                        <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-[10px] px-2 py-1 truncate backdrop-blur-sm">
-                          {mcuHasilFile.name}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
                   {/* Hasil Follow Up MCU */}
                   <div>
                     <label className="block text-xs font-bold text-black mb-3">
@@ -4326,7 +4774,7 @@ export default function AdvancedDocumentVerificationPage({
                     </div>
                   ) : (
                     application.messages.map((m: any, idx: number) => {
-                      const isRecruiter = m.sender === "RECRUITER" || !m.sender;
+                      const isRecruiter = m.sender !== "CANDIDATE";
                       return (
                         <div
                           key={m.id || idx}
@@ -4335,7 +4783,7 @@ export default function AdvancedDocumentVerificationPage({
                           <div className="flex items-center gap-1.5 mb-1 px-1">
                             <span className="text-[10px] font-bold text-slate-700">
                               {isRecruiter
-                                ? "Recruiter"
+                                ? m.senderName || "Recruiter"
                                 : m.senderName ||
                                   profile?.fullName ||
                                   "Kandidat"}
@@ -4350,13 +4798,19 @@ export default function AdvancedDocumentVerificationPage({
                             </span>
                           </div>
                           <div
-                            className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed shadow-2xs ${
+                            className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed shadow-2xs space-y-2 ${
                               isRecruiter
                                 ? "bg-primary text-white rounded-br-xs"
                                 : "bg-white border border-outline-variant text-slate-900 rounded-bl-xs"
                             }`}
                           >
-                            <p className="whitespace-pre-wrap">{m.text}</p>
+                            {m.attachment && (
+                              <ChatAttachmentCard
+                                attachment={m.attachment}
+                                isSelf={isRecruiter}
+                              />
+                            )}
+                            {m.text && <p className="whitespace-pre-wrap">{m.text}</p>}
                           </div>
                           <span className="text-[9px] text-slate-400 mt-0.5 px-1 font-mono">
                             {m.date
@@ -4375,11 +4829,48 @@ export default function AdvancedDocumentVerificationPage({
 
                 {/* Inline Chat Input */}
                 <div className="border border-outline-variant rounded-xl p-2.5 bg-white flex flex-col gap-2 shadow-2xs">
+                  {chatAttachmentError && (
+                    <div className="px-2.5 py-1.5 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-700 flex items-center justify-between gap-2">
+                      <span>{chatAttachmentError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setChatAttachmentError("")}
+                        className="font-bold text-red-500 hover:text-red-700 cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
+                  {chatPendingFile && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-blue-50 border border-blue-200 rounded-lg text-[11px] text-blue-900">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span className="font-semibold truncate">{chatPendingFile.name}</span>
+                        <span className="text-[10px] text-blue-600 shrink-0">
+                          ({formatFileSize(chatPendingFile.size)})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setChatPendingFile(null)}
+                        disabled={isSendingChat}
+                        aria-label="Hapus lampiran"
+                        className="p-0.5 rounded hover:bg-blue-100 text-blue-700 cursor-pointer shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                   <textarea
                     value={messageText}
                     onChange={(e) => setMessageText(e.target.value)}
-                    placeholder="Tulis pesan atau instruksi untuk kandidat..."
+                    placeholder={
+                      chatPendingFile
+                        ? "Tambahkan keterangan untuk file ini (opsional)..."
+                        : `Tulis pesan atau instruksi untuk kandidat... (Lampiran maks ${MAX_CHAT_ATTACHMENT_LABEL})`
+                    }
                     rows={2}
+                    disabled={isSendingChat}
                     className="w-full px-2 py-1 text-xs text-slate-900 placeholder:text-slate-400 outline-none resize-none"
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) {
@@ -4388,17 +4879,41 @@ export default function AdvancedDocumentVerificationPage({
                       }
                     }}
                   />
-                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
-                    <span className="text-[10px] text-slate-400">
-                      Enter untuk kirim, Shift+Enter untuk baris baru
-                    </span>
+                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 gap-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        ref={chatFileInputRef}
+                        type="file"
+                        accept={CHAT_ATTACHMENT_ACCEPT}
+                        onChange={handleChatFilePick}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => chatFileInputRef.current?.click()}
+                        disabled={isSendingChat}
+                        title={`Lampirkan file (PDF, Gambar, Word, Excel, PPT, TXT — Maks ${MAX_CHAT_ATTACHMENT_LABEL})`}
+                        className="px-2.5 py-1 bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-slate-700 hover:text-primary rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Paperclip className="w-3.5 h-3.5" />
+                        <span>Lampirkan File (Maks {MAX_CHAT_ATTACHMENT_LABEL})</span>
+                      </button>
+                      <span className="text-[10px] text-slate-400 hidden sm:inline">
+                        Enter untuk kirim
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={handleSendMessage}
-                      disabled={!messageText.trim()}
-                      className="px-3.5 py-1.5 bg-primary text-white text-xs font-bold rounded-lg hover:bg-primary-container transition-colors disabled:opacity-40 flex items-center gap-1.5 shadow-2xs"
+                      disabled={isSendingChat || (!messageText.trim() && !chatPendingFile)}
+                      className="px-3.5 py-1.5 bg-primary text-white text-xs font-bold rounded-lg hover:bg-primary-container transition-colors disabled:opacity-40 flex items-center gap-1.5 shadow-2xs cursor-pointer"
                     >
-                      <Send className="w-3.5 h-3.5" /> Kirim
+                      {isSendingChat ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      {isSendingChat ? "Mengirim..." : "Kirim"}
                     </button>
                   </div>
                 </div>
@@ -4681,7 +5196,7 @@ export default function AdvancedDocumentVerificationPage({
                     : "Unduh Dokumen Pokok (.ZIP)"}
                 </span>
                 <span className="text-[11px] font-medium text-blue-600/90 bg-white/80 border border-blue-200 px-2 py-0.5 rounded shadow-2xs">
-                  KTP, CV, Ijazah, dll
+                  Profil, Signed OL, MCU, dll
                 </span>
               </button>
               <button

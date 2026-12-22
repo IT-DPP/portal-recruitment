@@ -7,4 +7,7 @@ import "../lib/__tests__/crypto.test";
 import "../lib/__tests__/bulk-actions.test";
 import "../lib/__tests__/stage-gate-validation.test";
 import "../lib/__tests__/slug.test";
+import "../lib/__tests__/education-qualification.test";
+import "../lib/__tests__/job-registration.test";
+import "../lib/__tests__/stage-sla.test";
 

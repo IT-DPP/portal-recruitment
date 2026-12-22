@@ -4,6 +4,10 @@ import path from "path";
 import { requireRole, isObjectKeyOwnedByUser } from "@/lib/auth-guard";
 import { isS3Configured, uploadBufferToS3 } from "@/lib/s3";
 import { recordAuditLog } from "@/lib/audit-log";
+import {
+  ALLOWED_CHAT_MIME_TYPES,
+  MAX_CHAT_ATTACHMENT_BYTES,
+} from "@/lib/chat-attachments";
 
 const ALLOWED_TYPES = new Set([
   "application/pdf",
@@ -35,20 +39,33 @@ export async function PUT(request: NextRequest) {
     return new NextResponse("Forbidden", { status: 403 });
   }
 
-  const contentType =
+  const contentType = (
     request.headers.get("content-type") ||
     request.nextUrl.searchParams.get("type") ||
-    "application/octet-stream";
+    "application/octet-stream"
+  )
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
 
-  if (!ALLOWED_TYPES.has(contentType)) {
+  const isChatAttachment = key.startsWith("applications/") && key.includes("/chat/");
+  const allowedSet = isChatAttachment ? ALLOWED_CHAT_MIME_TYPES : ALLOWED_TYPES;
+  const maxLimit = isChatAttachment ? MAX_CHAT_ATTACHMENT_BYTES : MAX_BYTES;
+
+  if (!allowedSet.has(contentType)) {
     return new NextResponse(`Unsupported content type: ${contentType}`, {
       status: 400,
     });
   }
 
   const arrayBuffer = await request.arrayBuffer();
-  if (arrayBuffer.byteLength > MAX_BYTES) {
-    return new NextResponse("File size exceeds 10MB limit", { status: 413 });
+  if (arrayBuffer.byteLength > maxLimit) {
+    return new NextResponse(
+      isChatAttachment
+        ? "Ukuran file lampiran chat melebihi batas maksimal 2 MB"
+        : "File size exceeds 10MB limit",
+      { status: 413 }
+    );
   }
 
   const buffer = Buffer.from(arrayBuffer);

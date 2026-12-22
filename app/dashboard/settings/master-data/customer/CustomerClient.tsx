@@ -18,6 +18,7 @@ export default function CustomerClient({ initialData }: CustomerClientProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState<string | null>(null);
   const [formData, setFormData] = useState({ name: '', code: '' });
+  const [errorMsg, setErrorMsg] = useState('');
   const [isPending, startTransition] = useTransition();
 
   const table = useClientTable({
@@ -26,23 +27,26 @@ export default function CustomerClient({ initialData }: CustomerClientProps) {
   });
 
   const handleSave = () => {
-    if (!formData.name) return;
+    if (!formData.name.trim()) return;
+    setErrorMsg('');
     
     startTransition(async () => {
       try {
-        if (isEditing) {
-          const res = await updateCustomer(isEditing, formData);
-          if (!res.success) throw new Error(res.error);
-        } else {
-          const res = await createCustomer(formData);
-          if (!res.success) throw new Error(res.error);
+        const res = isEditing
+          ? await updateCustomer(isEditing, formData)
+          : await createCustomer(formData);
+
+        if (!res.success) {
+          setErrorMsg(res.error || 'Gagal menyimpan data customer');
+          return;
         }
         
         setIsEditing(null);
         setFormData({ name: '', code: '' });
+        setErrorMsg('');
         setIsModalOpen(false);
-      } catch (error: any) {
-         console.error(error);
+      } catch {
+        setErrorMsg('Terjadi kesalahan saat menyimpan data customer.');
       }
     });
   };
@@ -58,6 +62,7 @@ export default function CustomerClient({ initialData }: CustomerClientProps) {
   const startEdit = (item: MasterCustomer) => {
     setIsEditing(item.id);
     setFormData({ name: item.name, code: item.code || '' });
+    setErrorMsg('');
     setIsModalOpen(true);
   };
 
@@ -74,7 +79,7 @@ export default function CustomerClient({ initialData }: CustomerClientProps) {
             <p className="text-xs text-on-surface-variant">Kelola master data perusahaan/pelanggan</p>
           </div>
           <button 
-            onClick={() => { setIsEditing(null); setFormData({ name: "", code: "" }); setIsModalOpen(true); }}
+            onClick={() => { setIsEditing(null); setFormData({ name: "", code: "" }); setErrorMsg(""); setIsModalOpen(true); }}
             disabled={isPending}
             className="px-4 py-2 bg-primary text-white rounded text-sm hover:bg-primary-container transition-colors flex items-center gap-2 disabled:opacity-50"
           >
@@ -98,6 +103,11 @@ export default function CustomerClient({ initialData }: CustomerClientProps) {
                 </button>
               </div>
               <div className="p-6 space-y-4">
+                {errorMsg && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-status-error font-medium">
+                    {errorMsg}
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-semibold text-on-surface mb-1">Customer Code (Opsional)</label>
                   <input 
