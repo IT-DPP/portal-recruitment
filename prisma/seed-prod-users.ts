@@ -9,10 +9,6 @@ export const PROD_STAFF_USERS: {
   role: "ADMIN" | "RECRUITER";
 }[] = [
   { email: "admin@dpp.co.id", name: "Super Admin", role: "ADMIN" },
-  { email: "deo@dpp.co.id", name: "Deo", role: "RECRUITER" },
-  { email: "indra@dpp.co.id", name: "Indra", role: "RECRUITER" },
-  { email: "nisa@dpp.co.id", name: "Nisa", role: "RECRUITER" },
-  { email: "hilmi@dpp.co.id", name: "Hilmi", role: "RECRUITER" },
 ];
 
 const REQUIRED_PIPELINE_STAGES = [
@@ -23,9 +19,9 @@ const REQUIRED_PIPELINE_STAGES = [
   { id: "stage_5", name: "Interview User", orderIndex: 5, slaDays: 5 },
   { id: "stage_6", name: "Offering", orderIndex: 6, slaDays: 3 },
   { id: "stage_7", name: "MCU", orderIndex: 7, slaDays: 5 },
-  { id: "stage_8", name: "Training", orderIndex: 8, slaDays: 0 },
-  { id: "stage_9", name: "Induction", orderIndex: 9, slaDays: 0 },
-  { id: "stage_10", name: "PKWT", orderIndex: 10, slaDays: 0 },
+  { id: "stage_8", name: "Training", orderIndex: 8, slaDays: 30, reminderDays: 3 },
+  { id: "stage_9", name: "Induction", orderIndex: 9, slaDays: 3, reminderDays: 1 },
+  { id: "stage_10", name: "PKWT", orderIndex: 10, slaDays: 1, reminderDays: 1 },
 ];
 
 async function main() {
@@ -42,7 +38,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log("[Seed Prod Users] Memulai seeding 5 akun staff production (@dpp.co.id)...");
+  console.log("[Seed Prod Users] Memulai seeding 1 akun Admin v1 pilot launch (admin@dpp.co.id)...");
 
   const hashedPassword = await bcrypt.hash(defaultPassword, 10);
 

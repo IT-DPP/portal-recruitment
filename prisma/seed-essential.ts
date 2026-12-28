@@ -10,13 +10,9 @@ async function main() {
   const defaultPassword = (process.env.SEED_DEFAULT_PASSWORD || 'Dpp@2026!').trim();
   const hashedPassword = await bcrypt.hash(defaultPassword, 10);
 
-  // Seed Production Staff Accounts (Admin + 4 Recruiters)
+  // Seed Single Production Admin Account (v1 Pilot Soft Launching)
   const staffAccounts = [
     { email: 'admin@dpp.co.id', name: 'Super Admin', role: 'ADMIN' as const },
-    { email: 'deo@dpp.co.id', name: 'Deo', role: 'RECRUITER' as const },
-    { email: 'indra@dpp.co.id', name: 'Indra', role: 'RECRUITER' as const },
-    { email: 'nisa@dpp.co.id', name: 'Nisa', role: 'RECRUITER' as const },
-    { email: 'hilmi@dpp.co.id', name: 'Hilmi', role: 'RECRUITER' as const },
   ];
 
   for (const acc of staffAccounts) {
