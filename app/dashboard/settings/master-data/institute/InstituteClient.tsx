@@ -68,15 +68,19 @@ export default function InstituteClient({ initialData }: InstituteClientProps) {
         setFormData({ name: '', code: '', type: '', status: '', province: '', city: '', address: '' });
         setIsModalOpen(false);
       } catch (error: any) {
-         console.error(error);
+        console.error(error);
+        await modal.alert("Error", error?.message || "Gagal menyimpan data institusi.");
       }
     });
   };
 
   const handleDelete = async (id: string) => {
-    if(await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini?", true)) {
+    if (await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini?", true)) {
       startTransition(async () => {
-         await deleteInstitute(id);
+        const res = await deleteInstitute(id);
+        if (!res.success) {
+          await modal.alert("Gagal Menghapus", res.error || "Data institusi tidak dapat dihapus.");
+        }
       });
     }
   };

@@ -32,6 +32,13 @@ export default function InterviewActionCard({
     interviewData.locationOrLink?.toLowerCase().includes("meet.google.com") ||
     interviewData.locationOrLink?.toLowerCase().includes("zoom.us");
 
+  const normalizedMeetingHref = (() => {
+    const raw = (interviewData.locationOrLink || "").trim();
+    if (!raw) return "#";
+    if (/^https?:\/\//i.test(raw)) return raw;
+    return `https://${raw}`;
+  })();
+
   const title = stageType === "HR" ? "Wawancara HR (HR Interview)" : "Wawancara User (User Interview)";
 
   return (
@@ -94,7 +101,7 @@ export default function InterviewActionCard({
                 </span>
                 {isVirtual ? (
                   <a
-                    href={interviewData.locationOrLink}
+                    href={normalizedMeetingHref}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 hover:underline mt-1 break-all"

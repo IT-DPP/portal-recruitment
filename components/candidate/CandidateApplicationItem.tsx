@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   MapPin,
   Briefcase,
@@ -20,6 +20,11 @@ import McuActionCard from "./McuActionCard";
 import InterviewActionCard from "./InterviewActionCard";
 import ApplicationMessageFeed from "./ApplicationMessageFeed";
 import MoveProposalActionCard from "./MoveProposalActionCard";
+import {
+  type SyncedChatMessage,
+  mergeChatMessages,
+  subscribeChatSync,
+} from "@/lib/chat-sync";
 
 interface CandidateApplicationItemProps {
   app: any;
@@ -28,22 +33,49 @@ interface CandidateApplicationItemProps {
 export default function CandidateApplicationItem({ app }: CandidateApplicationItemProps) {
   const [isExpanded, setIsExpanded] = useState(true);
   const [activeRightTab, setActiveRightTab] = useState<"chat" | "milestones" | "both">("chat");
+  const [syncedMessages, setSyncedMessages] = useState<SyncedChatMessage[]>([]);
+
+  useEffect(() => {
+    if (!app?.id) return;
+    return subscribeChatSync((event) => {
+      if (event.type === "message_sent" && event.applicationId === app.id) {
+        setSyncedMessages((prev) => mergeChatMessages(prev, [event.message]));
+      } else if (event.type === "threads_synced") {
+        const matched = event.threads.find((t) => t.applicationId === app.id);
+        if (matched && matched.messages.length > 0) {
+          setSyncedMessages((prev) => mergeChatMessages(prev, matched.messages));
+        }
+      }
+    });
+  }, [app?.id]);
+
+  const rawStageData = app?.stageData;
+
+  // Safely parse stageData
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const stageData = useMemo<Record<string, any>>(() => {
+    if (!rawStageData) return {};
+    try {
+      return typeof rawStageData === "string"
+        ? JSON.parse(rawStageData)
+        : rawStageData;
+    } catch {
+      return {};
+    }
+  }, [rawStageData]);
+
+  const initialMessages = useMemo<SyncedChatMessage[]>(
+    () => (Array.isArray(stageData.messages) ? stageData.messages : []),
+    [stageData.messages]
+  );
+
+  const messages = useMemo(
+    () => mergeChatMessages(initialMessages, syncedMessages),
+    [initialMessages, syncedMessages]
+  );
 
   const job = app.job;
   if (!job) return null;
-
-  // Safely parse stageData
-  let stageData: Record<string, any> = {};
-  if (app.stageData) {
-    try {
-      stageData =
-        typeof app.stageData === "string"
-          ? JSON.parse(app.stageData)
-          : app.stageData;
-    } catch {
-      stageData = {};
-    }
-  }
 
   const currentStageInfo = job.timeline?.find(
     (t: any) => t.id === app.currentStageId || t.stageId === app.currentStageId
@@ -81,8 +113,24 @@ export default function CandidateApplicationItem({ app }: CandidateApplicationIt
     stageNameLower.includes("user interview") ||
     !!stageData.userInterview?.date;
 
+  const hasHrInterviewContent = Boolean(
+    stageData.hrInterview &&
+      (stageData.hrInterview.date ||
+        stageData.hrInterview.feedback ||
+        stageData.hrInterview.result)
+  );
+  const hasUserInterviewContent = Boolean(
+    stageData.userInterview &&
+      (stageData.userInterview.date ||
+        stageData.userInterview.feedback ||
+        stageData.userInterview.result)
+  );
+
   const hasActionCard =
-    isOfferingStage || isMcuStage || isHrInterviewStage || isUserInterviewStage;
+    isOfferingStage ||
+    isMcuStage ||
+    (isHrInterviewStage && hasHrInterviewContent) ||
+    (isUserInterviewStage && hasUserInterviewContent);
 
   const milestones =
     app.history && app.history.length > 0
@@ -96,9 +144,19 @@ export default function CandidateApplicationItem({ app }: CandidateApplicationIt
         ];
 
   const latestMilestone = milestones[milestones.length - 1];
-  const displayStageName = latestMilestone?.stageName || currentStageName;
-
-  const messages = Array.isArray(stageData.messages) ? stageData.messages : [];
+  const isNonStageMilestone = (name?: string | null) => {
+    const lower = (name || "").toLowerCase();
+    return (
+      lower.includes("move proposal") ||
+      lower.includes("move declined") ||
+      lower.includes("transferred")
+    );
+  };
+  const displayStageName =
+    currentStageName ||
+    (!isNonStageMilestone(latestMilestone?.stageName)
+      ? latestMilestone?.stageName
+      : "Administration");
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-table-border overflow-hidden transition-all duration-200 hover:shadow-md">
@@ -301,7 +359,11 @@ export default function CandidateApplicationItem({ app }: CandidateApplicationIt
                             Tahap Berjalan: {displayStageName}
                           </h4>
                           <span className="px-2.5 py-0.5 bg-blue-100 text-blue-800 text-[11px] font-bold rounded-full">
-                            {app.status === "ACTIVE" ? "Sedang Diproses" : app.status}
+                            {app.status === "ACTIVE"
+                              ? "Sedang Diproses"
+                              : app.status === "HIRED"
+                              ? "Resmi Diterima (Hired)"
+                              : app.status}
                           </span>
                         </div>
                         <p className="text-xs text-on-surface-variant mt-0.5">

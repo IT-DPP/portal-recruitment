@@ -369,7 +369,9 @@ export async function getTalentPoolCandidateById(candidateProfileId: string) {
     const profile = await prisma.candidateProfile.findUnique({
       where: { id: candidateProfileId },
       include: {
-        user: true,
+        user: {
+          select: { id: true, name: true, email: true, role: true, image: true },
+        },
         documents: true,
         province: true,
         city: true,

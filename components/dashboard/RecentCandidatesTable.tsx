@@ -137,7 +137,7 @@ export default function RecentCandidatesTable({ candidates }: Props) {
         </table>
       </div>
 
-      {totalItems > 0 && (
+      {totalItems > 5 && (
         <PaginationBar
           currentPage={page}
           totalPages={totalPages}

@@ -6,14 +6,25 @@ import prisma from "@/lib/prisma";
 export const dynamic = "force-dynamic";
 
 export default async function TalentPoolPage() {
-  const [result, activeJobs] = await Promise.all([
+  const [result, rawActiveJobs] = await Promise.all([
     getPaginatedTalentPool({ page: 1, limit: 10 }),
     prisma.jobOpening.findMany({
-      where: { status: "ACTIVE" },
-      select: { id: true, positionName: true, noRegistrasi: true },
+      where: { status: { in: ["ACTIVE", "OVERDUE"] }, deletedAt: null },
+      select: {
+        id: true,
+        positionName: true,
+        noRegistrasi: true,
+        position: { select: { name: true } },
+      },
       orderBy: { createdAt: "desc" },
     }),
   ]);
+
+  const activeJobs = rawActiveJobs.map((j) => ({
+    id: j.id,
+    positionName: j.positionName || j.position?.name || "Posisi Umum",
+    noRegistrasi: j.noRegistrasi,
+  }));
 
   return (
     <TalentPoolClient

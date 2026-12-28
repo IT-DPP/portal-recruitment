@@ -49,7 +49,10 @@ export default function ProvinceClient({ initialData }: { initialData: MasterPro
   const handleDelete = async (id: string) => {
     if (await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini? Aksi ini berpotensi memutus relasi Kota/Kabupaten.", true)) {
       startTransition(async () => {
-        await deleteProvince(id);
+        const res = await deleteProvince(id);
+        if (!res.success) {
+          await modal.alert("Gagal Menghapus", res.error || "Data provinsi tidak dapat dihapus karena masih terhubung dengan data lain.");
+        }
       });
     }
   };

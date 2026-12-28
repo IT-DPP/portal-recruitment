@@ -201,7 +201,7 @@ export async function getFloatingChatThreads(
         },
       },
       orderBy: { applicationDate: "desc" },
-      take: isStaff ? 100 : 30,
+      take: isStaff ? 300 : 50,
     });
 
     const threads: FloatingChatThread[] = apps.map((app) => {
@@ -218,7 +218,8 @@ export async function getFloatingChatThreads(
         app.candidateProfile?.user?.name ||
         app.candidateProfile?.user?.email ||
         "Kandidat";
-      const jobTitle = app.job?.position?.name || "Posisi Pekerjaan";
+      const jobTitle =
+        app.job?.positionName || app.job?.position?.name || "Posisi Pekerjaan";
       const jobRef = app.job?.noRegistrasi || "-";
       const location =
         app.job?.site?.name ||

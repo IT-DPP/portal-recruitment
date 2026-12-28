@@ -23,12 +23,12 @@ export default function SkemaSertifikasiMaster() {
   const [formData, setFormData] = useState({ name: '', code: '' });
   const [isSaving, setIsSaving] = useState(false);
 
-  const loadData = async () => {
+  const loadData = async (allowAutoSeed = false) => {
     setIsLoading(true);
     const res = await getCertificationSchemas();
     if (res.success && res.data) {
-      if (res.data.length === 0) {
-        // Auto-seed from MASTER_SKEMA_SERTIFIKASI if database is empty
+      if (allowAutoSeed && res.data.length === 0) {
+        // Auto-seed from MASTER_SKEMA_SERTIFIKASI only on initial load when database is empty
         try {
           for (const item of MASTER_SKEMA_SERTIFIKASI) {
             await createCertificationSchema({ name: item.name, code: item.id });
@@ -48,7 +48,7 @@ export default function SkemaSertifikasiMaster() {
   };
 
   useEffect(() => {
-    loadData();
+    loadData(true);
   }, []);
 
   const table = useClientTable({
@@ -61,33 +61,28 @@ export default function SkemaSertifikasiMaster() {
   const handleSave = async () => {
     if (!formData.name.trim()) return;
     setIsSaving(true);
+    try {
+      const payload = {
+        name: formData.name.trim(),
+        code: formData.code.trim() || undefined,
+      };
+      const res = isEditing
+        ? await updateCertificationSchema(isEditing, payload)
+        : await createCertificationSchema(payload);
 
-    if (isEditing) {
-      const res = await updateCertificationSchema(isEditing, {
-        name: formData.name.trim(),
-        code: formData.code.trim() || undefined,
-      });
       if (res.success) {
-        await loadData();
+        await loadData(false);
+        setIsEditing(null);
+        setFormData({ name: '', code: '' });
+        setIsModalOpen(false);
       } else {
-        alert(res.error || "Gagal mengupdate data");
+        await modal.alert("Error", res.error || (isEditing ? "Gagal mengupdate data" : "Gagal menambah data"));
       }
-    } else {
-      const res = await createCertificationSchema({
-        name: formData.name.trim(),
-        code: formData.code.trim() || undefined,
-      });
-      if (res.success) {
-        await loadData();
-      } else {
-        alert(res.error || "Gagal menambah data");
-      }
+    } catch {
+      await modal.alert("Error", "Terjadi kesalahan saat menyimpan skema sertifikasi.");
+    } finally {
+      setIsSaving(false);
     }
-
-    setIsSaving(false);
-    setIsEditing(null);
-    setFormData({ name: '', code: '' });
-    setIsModalOpen(false);
   };
 
   const handleDelete = async (id: string) => {

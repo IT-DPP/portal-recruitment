@@ -17,14 +17,14 @@ export async function POST(req: Request) {
 
     if (!email || !password) {
       return NextResponse.json(
-        { message: "Email and password are required" },
+        { message: "Email dan kata sandi wajib diisi." },
         { status: 400 }
       );
     }
 
-    if (typeof password !== "string" || password.length < 8) {
+    if (typeof password !== "string" || password.trim().length < 8) {
       return NextResponse.json(
-        { message: "Password must be at least 8 characters long" },
+        { message: "Kata sandi minimal terdiri dari 8 karakter." },
         { status: 400 }
       );
     }
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
 
     if (existingUser) {
       return NextResponse.json(
-        { message: "Email is already registered" },
+        { message: "Email sudah terdaftar. Silakan masuk menggunakan akun Anda." },
         { status: 409 }
       );
     }
@@ -57,7 +57,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(
       {
-        message: "Registration successful",
+        message: "Registrasi berhasil.",
         user: {
           id: newUser.id,
           email: newUser.email,

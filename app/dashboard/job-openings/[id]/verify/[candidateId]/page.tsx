@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, use } from "react";
+import React, { useState, useEffect, useRef, use } from "react";
 import { useRouter } from "next/navigation";
 import {
   ChevronRight,
@@ -42,6 +42,12 @@ import {
   formatFileSize,
   validateChatAttachmentMetadata,
 } from "@/lib/chat-attachments";
+import {
+  createChatSyncSourceId,
+  emitChatMessageSent,
+  mergeChatMessages,
+  subscribeChatSync,
+} from "@/lib/chat-sync";
 import {
   MASTER_SKEMA_SERTIFIKASI,
   MASTER_REJECTION_MESSAGE,
@@ -257,13 +263,20 @@ export default function AdvancedDocumentVerificationPage({
     "chat" | "history"
   >("chat");
   const [failureReason, setFailureReason] = useState("");
+  const [customFailureReason, setCustomFailureReason] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [showMessageModal, setShowMessageModal] = useState(false);
   const [messageText, setMessageText] = useState("");
+  const [modalMessageText, setModalMessageText] = useState("");
   const [chatPendingFile, setChatPendingFile] = useState<File | null>(null);
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatAttachmentError, setChatAttachmentError] = useState("");
   const chatFileInputRef = React.useRef<HTMLInputElement>(null);
+  const roomChatListRef = useRef<HTMLDivElement>(null);
+  const roomChatSyncSourceIdRef = useRef<string>(
+    createChatSyncSourceId("verify-room-chat"),
+  );
   const [masterRejection, setMasterRejection] = useState<any[]>([]);
   const [showActionModal, setShowActionModal] = useState(false);
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
@@ -303,28 +316,22 @@ export default function AdvancedDocumentVerificationPage({
     };
     loadActiveJobs();
 
-    // Load Job
-    const allJobs = JSON.parse(localStorage.getItem("ugz_jobs") || "[]");
-    const foundJob = allJobs.find((j: any) => j.id === unwrappedParams.id);
-    if (foundJob) setJob(foundJob);
-
-    // Load Profile
-    const profiles = JSON.parse(
-      localStorage.getItem("ugz_candidate_profiles") || "{}",
-    );
-    const foundProfile = profiles[unwrappedParams.candidateId];
-    if (foundProfile) setProfile(foundProfile);
-
-    // Load Application
+    // Load Application from Database (no prototype localStorage reads)
     let foundApp: any = null;
 
     const fetchDbApp = async () => {
-      const { getApplicationForVerify } = await import("@/app/actions/job");
-      const res = await getApplicationForVerify(
-        unwrappedParams.id,
-        unwrappedParams.candidateId,
-      );
-      if (res.success && res.data) {
+      try {
+        setLoadError(null);
+        const { getApplicationForVerify } = await import("@/app/actions/job");
+        const res = await getApplicationForVerify(
+          unwrappedParams.id,
+          unwrappedParams.candidateId,
+        );
+        if (!res.success || !res.data) {
+          setLoadError(res.error || "Data verifikasi kandidat tidak ditemukan.");
+          return;
+        }
+        if (res.success && res.data) {
         foundApp = res.data;
         if (res.data.stageData) {
           foundApp = { ...foundApp, ...(res.data.stageData as any) };
@@ -585,6 +592,16 @@ export default function AdvancedDocumentVerificationPage({
           }
         }
 
+        // Hydrate PKWT fields so Save Draft/Approve never overwrites existing PKWT metadata with empty defaults
+        if (foundApp.pkwt) {
+          setPkwtStartDate(foundApp.pkwt.startDate || "");
+          setPkwtEndDate(foundApp.pkwt.endDate || "");
+          setPkwtFile(getSecureUrl(foundApp.pkwt.file) || null);
+          setPkwtSafetyFile(getSecureUrl(foundApp.pkwt.safetyFile) || null);
+          setPkwtNeopFile(getSecureUrl(foundApp.pkwt.neopFile) || null);
+          setPkwtMcuFile(getSecureUrl(foundApp.pkwt.mcuFile) || null);
+        }
+
         // PKWT Docs
         if (
           foundApp.pkwtDocs &&
@@ -651,26 +668,87 @@ export default function AdvancedDocumentVerificationPage({
           setPkwtDocs(legacyDocs);
         }
       }
+      } catch (err) {
+        console.error("Failed to fetch application for verify:", err);
+        setLoadError("Terjadi kesalahan saat memuat data verifikasi kandidat.");
+      }
     };
 
     fetchDbApp();
 
-    // Load Master Skema
-    const savedSkema = localStorage.getItem("ugz_master_skema_sertifikasi");
-    if (savedSkema) {
-      setMasterSkema(JSON.parse(savedSkema));
-    } else {
-      setMasterSkema(MASTER_SKEMA_SERTIFIKASI);
-    }
-
-    // Load Master Rejection
-    const savedRejection = localStorage.getItem("ugz_master_rejection_message");
-    if (savedRejection) {
-      setMasterRejection(JSON.parse(savedRejection));
-    } else {
-      setMasterRejection(MASTER_REJECTION_MESSAGE);
-    }
+    // Load Master Skema & Master Rejection from DB (with safe static fallback)
+    const loadMasterData = async () => {
+      try {
+        const { getCertificationSchemas, getRejectionMessages } = await import(
+          "@/app/actions/master-data"
+        );
+        const [skemaRes, rejectionRes] = await Promise.all([
+          getCertificationSchemas(),
+          getRejectionMessages(),
+        ]);
+        if (skemaRes.success && Array.isArray(skemaRes.data) && skemaRes.data.length > 0) {
+          setMasterSkema(skemaRes.data);
+        } else {
+          setMasterSkema(MASTER_SKEMA_SERTIFIKASI);
+        }
+        if (
+          rejectionRes.success &&
+          Array.isArray(rejectionRes.data) &&
+          rejectionRes.data.length > 0
+        ) {
+          setMasterRejection(rejectionRes.data);
+        } else {
+          setMasterRejection(MASTER_REJECTION_MESSAGE);
+        }
+      } catch {
+        setMasterSkema(MASTER_SKEMA_SERTIFIKASI);
+        setMasterRejection(MASTER_REJECTION_MESSAGE);
+      }
+    };
+    loadMasterData();
   }, [unwrappedParams.id, unwrappedParams.candidateId]);
+
+  // Realtime chat sync between FloatingChatWidget, Room Chat, and other open browser tabs
+  const activeApplicationId = application?.id as string | undefined;
+  const roomChatMessagesCount = Array.isArray(application?.messages)
+    ? application.messages.length
+    : 0;
+
+  useEffect(() => {
+    if (!activeApplicationId) return;
+    return subscribeChatSync((event) => {
+      if (
+        event.type === "message_sent" &&
+        event.applicationId === activeApplicationId
+      ) {
+        setApplication((prev: any) => {
+          if (!prev || prev.id !== activeApplicationId) return prev;
+          const prevMsgs = Array.isArray(prev.messages) ? prev.messages : [];
+          const nextMsgs = mergeChatMessages(prevMsgs, [event.message]);
+          if (nextMsgs === prevMsgs) return prev;
+          return { ...prev, messages: nextMsgs };
+        });
+      } else if (event.type === "threads_synced") {
+        const matched = event.threads.find(
+          (t) => t.applicationId === activeApplicationId,
+        );
+        if (!matched || matched.messages.length === 0) return;
+        setApplication((prev: any) => {
+          if (!prev || prev.id !== activeApplicationId) return prev;
+          const prevMsgs = Array.isArray(prev.messages) ? prev.messages : [];
+          const nextMsgs = mergeChatMessages(prevMsgs, matched.messages);
+          if (nextMsgs === prevMsgs) return prev;
+          return { ...prev, messages: nextMsgs };
+        });
+      }
+    }, roomChatSyncSourceIdRef.current);
+  }, [activeApplicationId]);
+
+  useEffect(() => {
+    if (activeTimelineTab === "chat" && roomChatListRef.current) {
+      roomChatListRef.current.scrollTop = roomChatListRef.current.scrollHeight;
+    }
+  }, [activeTimelineTab, roomChatMessagesCount]);
 
   useEffect(() => {
     if (!profile) return;
@@ -720,6 +798,32 @@ export default function AdvancedDocumentVerificationPage({
       setActivePreviewUrl(null);
     }
   }, [activeDocTab, profile]);
+
+  if (loadError) {
+    return (
+      <div className="max-w-lg mx-auto my-16 p-6 bg-white rounded-2xl border border-red-200 shadow-sm text-center space-y-4">
+        <AlertCircle className="w-10 h-10 text-red-500 mx-auto" />
+        <h3 className="text-base font-bold text-slate-900">Gagal Memuat Data Verifikasi</h3>
+        <p className="text-xs text-slate-600">{loadError}</p>
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => router.push("/dashboard/job-openings")}
+            className="px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
+          >
+            Kembali ke Lowongan
+          </button>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 text-xs font-bold text-white bg-primary hover:bg-primary-container rounded-xl transition-colors"
+          >
+            Muat Ulang
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!job || !profile || !application) {
     return <div className="p-8 text-center">Loading verification data...</div>;
@@ -1604,44 +1708,62 @@ export default function AdvancedDocumentVerificationPage({
   };
 
   const handleRejectCandidate = async () => {
-    if (!failureReason) return;
+    const effectiveReason =
+      failureReason === "Lainnya" ? customFailureReason.trim() : failureReason;
+    if (!effectiveReason) return;
 
-    const { updateApplicationStage } = await import("@/app/actions/job");
-    const res = await updateApplicationStage(
-      application.id,
-      "Rejected",
-      `Reason: ${failureReason}`,
-    );
-    if (res.success) {
-      window.alert("Kandidat berhasil ditolak (Rejected) dan diarsipkan.");
-      setShowRejectModal(false);
-      router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`);
-    } else {
-      window.alert("Gagal menolak kandidat.");
+    try {
+      const { updateApplicationStage } = await import("@/app/actions/job");
+      const res = await updateApplicationStage(
+        application.id,
+        "Rejected",
+        `Reason: ${effectiveReason}`,
+      );
+      if (res.success) {
+        window.alert("Kandidat berhasil ditolak (Rejected) dan diarsipkan.");
+        setShowRejectModal(false);
+        setFailureReason("");
+        setCustomFailureReason("");
+        router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`);
+      } else {
+        window.alert(res.error || "Gagal menolak kandidat.");
+      }
+    } catch {
+      window.alert("Terjadi kesalahan saat menolak kandidat.");
     }
   };
 
   const handleBlacklistCandidate = async () => {
     if (!blacklistNote.trim()) {
-      window.alert("Please provide a note for blacklisting.");
+      window.alert("Harap isi alasan untuk memasukkan kandidat ke daftar blacklist.");
       return;
     }
 
-    const { blacklistCandidate, updateApplicationStage } =
-      await import("@/app/actions/job");
-    const res = await blacklistCandidate(profile.id, blacklistNote);
+    try {
+      const { blacklistCandidate, updateApplicationStage } =
+        await import("@/app/actions/job");
+      const res = await blacklistCandidate(profile.id, blacklistNote);
 
-    if (res.success) {
-      await updateApplicationStage(
-        application.id,
-        "Rejected",
-        `Blacklisted: ${blacklistNote}`,
-      );
-      setShowBlacklistModal(false);
-      window.alert("Candidate has been blacklisted.");
-      router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`);
-    } else {
-      window.alert("Gagal mem-blacklist kandidat.");
+      if (res.success) {
+        const stageRes = await updateApplicationStage(
+          application.id,
+          "Rejected",
+          `Blacklisted: ${blacklistNote}`,
+        );
+        if (!stageRes.success) {
+          window.alert(
+            stageRes.error ||
+              "Kandidat telah dimasukkan ke Blacklist, namun gagal memperbarui status lamaran.",
+          );
+        }
+        setShowBlacklistModal(false);
+        window.alert("Kandidat berhasil dimasukkan ke daftar Blacklist.");
+        router.push(`/dashboard/job-openings/${job.id}?tab=pipeline`);
+      } else {
+        window.alert(res.error || "Gagal mem-blacklist kandidat.");
+      }
+    } catch {
+      window.alert("Terjadi kesalahan saat memproses blacklist kandidat.");
     }
   };
 
@@ -1708,8 +1830,14 @@ export default function AdvancedDocumentVerificationPage({
     setChatPendingFile(file);
   };
 
-  const handleSendMessage = async () => {
-    if ((!messageText.trim() && !chatPendingFile) || isSendingChat || !application?.id) return;
+  const handleSendMessage = async (
+    overrideText?: string,
+    fromModal = false,
+  ) => {
+    const rawText = fromModal ? overrideText ?? modalMessageText : messageText;
+    const activePendingFile = fromModal ? null : chatPendingFile;
+    if ((!rawText.trim() && !activePendingFile) || isSendingChat || !application?.id)
+      return;
 
     setIsSendingChat(true);
     setChatAttachmentError("");
@@ -1717,12 +1845,12 @@ export default function AdvancedDocumentVerificationPage({
     try {
       let uploadedAttachment: ChatAttachment | undefined;
 
-      if (chatPendingFile) {
+      if (activePendingFile) {
         const upMeta = await getChatAttachmentUploadUrl(
           application.id,
-          chatPendingFile.name,
-          chatPendingFile.type,
-          chatPendingFile.size
+          activePendingFile.name,
+          activePendingFile.type,
+          activePendingFile.size
         );
         if (!upMeta.success || !upMeta.uploadUrl || !upMeta.objectKey || !upMeta.publicUrl) {
           setChatAttachmentError(upMeta.error || "Gagal menyiapkan upload file.");
@@ -1730,9 +1858,9 @@ export default function AdvancedDocumentVerificationPage({
         }
         const putRes = await fetch(upMeta.uploadUrl, {
           method: "PUT",
-          body: chatPendingFile,
+          body: activePendingFile,
           headers: {
-            "Content-Type": upMeta.mimeType || chatPendingFile.type || "application/octet-stream",
+            "Content-Type": upMeta.mimeType || activePendingFile.type || "application/octet-stream",
           },
         });
         if (!putRes.ok) {
@@ -1741,31 +1869,41 @@ export default function AdvancedDocumentVerificationPage({
           return;
         }
         uploadedAttachment = {
-          name: chatPendingFile.name,
+          name: activePendingFile.name,
           objectKey: upMeta.objectKey,
           url: upMeta.publicUrl,
-          type: upMeta.mimeType || chatPendingFile.type || "application/octet-stream",
-          sizeBytes: chatPendingFile.size,
+          type: upMeta.mimeType || activePendingFile.type || "application/octet-stream",
+          sizeBytes: activePendingFile.size,
         };
       }
 
       const res = await sendFloatingChatMessage(
         application.id,
-        messageText.trim(),
+        rawText.trim(),
         uploadedAttachment
       );
       if (res.success && res.message) {
+        const sentMsg = res.message;
         setApplication((prev: any) =>
           prev
             ? {
                 ...prev,
-                messages: [...(prev.messages || []), res.message],
+                messages: mergeChatMessages(prev.messages || [], [sentMsg]),
               }
             : prev
         );
-        setShowMessageModal(false);
-        setMessageText("");
-        setChatPendingFile(null);
+        emitChatMessageSent(
+          application.id,
+          sentMsg,
+          roomChatSyncSourceIdRef.current
+        );
+        if (fromModal) {
+          setShowMessageModal(false);
+          setModalMessageText("");
+        } else {
+          setMessageText("");
+          setChatPendingFile(null);
+        }
       } else {
         setChatAttachmentError(res.error || "Gagal mengirim pesan.");
       }
@@ -2355,7 +2493,22 @@ export default function AdvancedDocumentVerificationPage({
       );
     }
 
-    const previewSrc = activePreviewUrl || fileData.base64;
+    const previewSrc =
+      activePreviewUrl ||
+      (fileData.objectKey
+        ? `/api/file?key=${encodeURIComponent(fileData.objectKey)}`
+        : fileData.base64) ||
+      "";
+    if (!previewSrc) {
+      return (
+        <div className="h-64 flex flex-col items-center justify-center text-on-surface-variant bg-surface-container-lowest rounded-xl border-2 border-dashed border-outline-variant mt-4">
+          <AlertCircle className="w-8 h-8 mb-2 opacity-50" />
+          <p className="text-sm font-medium">
+            Pratinjau dokumen {fileName} tidak tersedia.
+          </p>
+        </div>
+      );
+    }
     const isPdf =
       previewSrc.startsWith("data:application/pdf") ||
       fileData.type === "application/pdf" ||
@@ -2368,19 +2521,40 @@ export default function AdvancedDocumentVerificationPage({
     return (
       <div className="mt-4 border border-table-border rounded-xl bg-surface-container-lowest overflow-hidden h-[500px] flex flex-col relative">
         <div className="absolute top-4 right-4 flex gap-2 z-10 bg-white/80 p-1.5 rounded-lg backdrop-blur-sm border border-outline-variant/30 shadow-sm">
-          <button className="p-1.5 hover:bg-surface-container-low rounded">
-            <Search className="w-4 h-4 text-black" />
-          </button>
           <a
             href={previewSrc}
+            target="_blank"
+            rel="noreferrer"
+            title="Buka ukuran penuh di tab baru"
+            className="p-1.5 hover:bg-surface-container-low rounded inline-block"
+          >
+            <Search className="w-4 h-4 text-black" />
+          </a>
+          <a
+            href={
+              previewSrc.startsWith("/api/file?") && !previewSrc.includes("download=")
+                ? `${previewSrc}&download=1`
+                : previewSrc
+            }
             download={fileName}
             target="_blank"
             rel="noreferrer"
+            title="Unduh dokumen"
             className="p-1.5 hover:bg-surface-container-low rounded inline-block"
           >
             <Download className="w-4 h-4 text-black" />
           </a>
-          <button className="p-1.5 hover:bg-surface-container-low rounded">
+          <button
+            type="button"
+            title="Cetak dokumen"
+            onClick={() => {
+              const win = window.open(previewSrc, "_blank", "noopener,noreferrer");
+              if (win) {
+                win.addEventListener("load", () => win.print());
+              }
+            }}
+            className="p-1.5 hover:bg-surface-container-low rounded cursor-pointer"
+          >
             <Printer className="w-4 h-4 text-black" />
           </button>
         </div>
@@ -3601,8 +3775,13 @@ export default function AdvancedDocumentVerificationPage({
                             <a
                               href={
                                 application.offeringLetter.candidateResponse
-                                  .signedFile.base64 ||
-                                `/api/file?key=${encodeURIComponent(application.offeringLetter.candidateResponse.signedFile.objectKey || "")}`
+                                  .signedFile.objectKey
+                                  ? `/api/file?key=${encodeURIComponent(application.offeringLetter.candidateResponse.signedFile.objectKey)}&download=1`
+                                  : application.offeringLetter.candidateResponse
+                                      .signedFile.url ||
+                                    application.offeringLetter.candidateResponse
+                                      .signedFile.base64 ||
+                                    "#"
                               }
                               target="_blank"
                               rel="noopener noreferrer"
@@ -3828,7 +4007,7 @@ export default function AdvancedDocumentVerificationPage({
                         atau klik area ini untuk menelusuri komputer Anda
                       </p>
                       <p className="text-xs text-on-surface-variant mt-2 font-mono">
-                        PDF, PNG, JPG, JPEG (Max 2MB)
+                        PDF, PNG, JPG, JPEG (Max 5MB)
                       </p>
                     </div>
 
@@ -3975,8 +4154,11 @@ export default function AdvancedDocumentVerificationPage({
                       </button>
                       <a
                         href={
-                          application.mcu.candidateProof.file.base64 ||
-                          `/api/file?key=${encodeURIComponent(application.mcu.candidateProof.file.objectKey || "")}`
+                          application.mcu.candidateProof.file.objectKey
+                            ? `/api/file?key=${encodeURIComponent(application.mcu.candidateProof.file.objectKey)}&download=1`
+                            : application.mcu.candidateProof.file.url ||
+                              application.mcu.candidateProof.file.base64 ||
+                              "#"
                         }
                         download={
                           application.mcu.candidateProof.file.name ||
@@ -4038,7 +4220,7 @@ export default function AdvancedDocumentVerificationPage({
                             atau klik area ini untuk menelusuri komputer Anda
                           </p>
                           <p className="text-xs text-on-surface-variant mt-2 font-mono">
-                            PDF, PNG, JPG, JPEG (Max 2MB)
+                            PDF, PNG, JPG, JPEG (Max 5MB)
                           </p>
                         </div>
 
@@ -4125,7 +4307,7 @@ export default function AdvancedDocumentVerificationPage({
                         Upload / Drop File
                       </p>
                       <p className="text-[10px] text-on-surface-variant mt-1 font-mono">
-                        Max 2MB
+                        Max 5MB
                       </p>
                     </div>
 
@@ -4397,7 +4579,7 @@ export default function AdvancedDocumentVerificationPage({
                         />
                         <UploadCloud className="w-6 h-6 text-on-surface-variant mb-1" />
                         <p className="text-[10px] text-on-surface-variant mt-1 font-mono">
-                          Max 2MB
+                          Max 5MB
                         </p>
                       </div>
                       {pkwtFile && (
@@ -4445,7 +4627,7 @@ export default function AdvancedDocumentVerificationPage({
                         />
                         <UploadCloud className="w-6 h-6 text-on-surface-variant mb-1" />
                         <p className="text-[10px] text-on-surface-variant mt-1 font-mono">
-                          Max 2MB
+                          Max 5MB
                         </p>
                       </div>
                       {pkwtSafetyFile && (
@@ -4493,7 +4675,7 @@ export default function AdvancedDocumentVerificationPage({
                         />
                         <UploadCloud className="w-6 h-6 text-on-surface-variant mb-1" />
                         <p className="text-[10px] text-on-surface-variant mt-1 font-mono">
-                          Max 2MB
+                          Max 5MB
                         </p>
                       </div>
                       {pkwtNeopFile && (
@@ -4541,7 +4723,7 @@ export default function AdvancedDocumentVerificationPage({
                         />
                         <UploadCloud className="w-6 h-6 text-on-surface-variant mb-1" />
                         <p className="text-[10px] text-on-surface-variant mt-1 font-mono">
-                          Max 2MB
+                          Max 5MB
                         </p>
                       </div>
                       {pkwtMcuFile && (
@@ -4760,7 +4942,10 @@ export default function AdvancedDocumentVerificationPage({
             {/* TAB 1: Room Chat (Pusat Komunikasi Recruiter & Kandidat) */}
             {activeTimelineTab === "chat" && (
               <div className="flex flex-col flex-1 min-h-[380px]">
-                <div className="flex-1 space-y-3 overflow-y-auto max-h-[400px] p-4 bg-surface-container-lowest rounded-xl border border-table-border custom-scrollbar mb-4">
+                <div
+                  ref={roomChatListRef}
+                  className="flex-1 space-y-3 overflow-y-auto max-h-[400px] p-4 bg-surface-container-lowest rounded-xl border border-table-border custom-scrollbar mb-4"
+                >
                   {!application.messages ||
                   application.messages.length === 0 ? (
                     <div className="text-center py-12 text-on-surface-variant text-xs">
@@ -4905,7 +5090,7 @@ export default function AdvancedDocumentVerificationPage({
                     </div>
                     <button
                       type="button"
-                      onClick={handleSendMessage}
+                      onClick={() => handleSendMessage()}
                       disabled={isSendingChat || (!messageText.trim() && !chatPendingFile)}
                       className="px-3.5 py-1.5 bg-primary text-white text-xs font-bold rounded-lg hover:bg-primary-container transition-colors disabled:opacity-40 flex items-center gap-1.5 shadow-2xs cursor-pointer"
                     >
@@ -5036,12 +5221,17 @@ export default function AdvancedDocumentVerificationPage({
               </label>
               <select
                 value={failureReason}
-                onChange={(e) => setFailureReason(e.target.value)}
+                onChange={(e) => {
+                  setFailureReason(e.target.value);
+                  if (e.target.value !== "Lainnya") setCustomFailureReason("");
+                }}
                 className="w-full px-3 py-2 border border-outline-variant rounded focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500 text-sm text-black bg-white"
               >
                 <option value="">-- Pilih Alasan Penolakan --</option>
                 {masterRejection
-                  .filter((r) => r.stageId === application.currentStageId)
+                  .filter(
+                    (r) => !r.stageId || r.stageId === application.currentStageId,
+                  )
                   .map((r) => (
                     <option key={r.id} value={r.message}>
                       {r.message}
@@ -5049,12 +5239,27 @@ export default function AdvancedDocumentVerificationPage({
                   ))}
                 <option value="Lainnya">Lainnya...</option>
               </select>
+              {failureReason === "Lainnya" && (
+                <div className="mt-3">
+                  <label className="block text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-1.5">
+                    Alasan Penolakan Kustom <span className="text-red-500">*</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={customFailureReason}
+                    onChange={(e) => setCustomFailureReason(e.target.value)}
+                    placeholder="Tuliskan alasan penolakan secara jelas..."
+                    className="w-full px-3 py-2 border border-outline-variant rounded focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500 text-sm text-black bg-white"
+                  />
+                </div>
+              )}
             </div>
             <div className="p-4 bg-surface-container-lowest border-t border-table-border flex justify-end gap-3">
               <button
                 onClick={() => {
                   setShowRejectModal(false);
                   setFailureReason("");
+                  setCustomFailureReason("");
                 }}
                 className="px-4 py-2 text-sm font-semibold text-on-surface-variant hover:bg-surface-container-low rounded transition-colors"
               >
@@ -5062,7 +5267,10 @@ export default function AdvancedDocumentVerificationPage({
               </button>
               <button
                 onClick={handleRejectCandidate}
-                disabled={!failureReason}
+                disabled={
+                  !failureReason ||
+                  (failureReason === "Lainnya" && !customFailureReason.trim())
+                }
                 className="px-4 py-2 bg-status-error text-white text-sm font-semibold rounded hover:bg-red-700 transition-colors disabled:opacity-50 flex items-center gap-2"
               >
                 Reject Candidate
@@ -5090,29 +5298,41 @@ export default function AdvancedDocumentVerificationPage({
                 Message
               </label>
               <textarea
-                value={messageText}
-                onChange={(e) => setMessageText(e.target.value)}
+                value={modalMessageText}
+                onChange={(e) => setModalMessageText(e.target.value)}
                 rows={4}
                 placeholder="Tulis pesan..."
-                className="w-full px-3 py-2 border border-outline-variant rounded focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 text-sm text-black bg-white"
+                disabled={isSendingChat}
+                className="w-full px-3 py-2 border border-outline-variant rounded focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 text-sm text-black bg-white disabled:opacity-60"
               />
             </div>
             <div className="p-4 bg-surface-container-lowest border-t border-table-border flex justify-end gap-3">
               <button
+                type="button"
                 onClick={() => {
                   setShowMessageModal(false);
-                  setMessageText("");
+                  setModalMessageText("");
                 }}
-                className="px-4 py-2 text-sm font-semibold text-on-surface-variant hover:bg-surface-container-low rounded transition-colors"
+                disabled={isSendingChat}
+                className="px-4 py-2 text-sm font-semibold text-on-surface-variant hover:bg-surface-container-low rounded transition-colors disabled:opacity-50"
               >
                 Batal
               </button>
               <button
-                onClick={handleSendMessage}
-                disabled={!messageText.trim()}
+                type="button"
+                onClick={() => handleSendMessage(modalMessageText, true)}
+                disabled={!modalMessageText.trim() || isSendingChat}
                 className="px-4 py-2 bg-primary text-white text-sm font-semibold rounded hover:bg-primary-container transition-colors disabled:opacity-50 flex items-center gap-2"
               >
-                <Send className="w-4 h-4" /> Kirim Pesan
+                {isSendingChat ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" /> Mengirim...
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" /> Kirim Pesan
+                  </>
+                )}
               </button>
             </div>
           </div>

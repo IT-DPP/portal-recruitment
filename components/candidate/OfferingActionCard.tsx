@@ -327,10 +327,15 @@ export default function OfferingActionCard({
                 Anda Telah Menyetujui Penawaran Kerja Ini
               </h5>
               <p className="text-xs text-emerald-800 mt-1">
-                Dokumen Offering Letter yang telah Anda tandatangani telah berhasil diterima oleh tim rekrutmen kami pada{" "}
-                <span className="font-semibold">
-                  {new Date(candidateResponse.signedAt).toLocaleString("id-ID")}
-                </span>.
+                Dokumen Offering Letter yang telah Anda tandatangani telah berhasil diterima oleh tim rekrutmen kami
+                {candidateResponse.signedAt && !Number.isNaN(new Date(candidateResponse.signedAt).getTime()) ? (
+                  <>
+                    {" "}pada{" "}
+                    <span className="font-semibold">
+                      {new Date(candidateResponse.signedAt).toLocaleString("id-ID")}
+                    </span>
+                  </>
+                ) : null}.
               </p>
 
               {candidateResponse.signedFile && (
@@ -343,9 +348,30 @@ export default function OfferingActionCard({
                   </div>
                   <a
                     href={
-                      candidateResponse.signedFile.base64 ||
-                      `/api/file?key=${encodeURIComponent(candidateResponse.signedFile.objectKey || "")}`
+                      candidateResponse.signedFile.objectKey
+                        ? `/api/file?key=${encodeURIComponent(candidateResponse.signedFile.objectKey)}`
+                        : candidateResponse.signedFile.url ||
+                          candidateResponse.signedFile.base64 ||
+                          "#"
                     }
+                    onClick={(e) => {
+                      const raw = candidateResponse.signedFile.base64;
+                      if (!candidateResponse.signedFile.objectKey && raw?.startsWith("data:")) {
+                        e.preventDefault();
+                        try {
+                          const [header, b64] = raw.split(",");
+                          const mime = header.match(/:(.*?);/)?.[1] || "application/pdf";
+                          const bytes = atob(b64);
+                          const arr = new Uint8Array(bytes.length);
+                          for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
+                          const blobUrl = URL.createObjectURL(new Blob([arr], { type: mime }));
+                          window.open(blobUrl, "_blank", "noopener,noreferrer");
+                          setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+                        } catch {
+                          // fallback
+                        }
+                      }
+                    }}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 shrink-0 ml-2"
@@ -367,10 +393,15 @@ export default function OfferingActionCard({
                   Pemberitahuan Penolakan Sedang Ditinjau Tim Rekrutmen
                 </h5>
                 <p className="text-xs text-red-800 mt-1">
-                  Anda mengajukan penolakan pada{" "}
-                  <span className="font-semibold">
-                    {new Date(candidateResponse.declinedAt).toLocaleString("id-ID")}
-                  </span>. Tim HR sedang mengevaluasi respon Anda.
+                  Anda mengajukan penolakan
+                  {candidateResponse.declinedAt && !Number.isNaN(new Date(candidateResponse.declinedAt).getTime()) ? (
+                    <>
+                      {" "}pada{" "}
+                      <span className="font-semibold">
+                        {new Date(candidateResponse.declinedAt).toLocaleString("id-ID")}
+                      </span>
+                    </>
+                  ) : null}. Tim HR sedang mengevaluasi respon Anda.
                 </p>
                 <div className="mt-2 p-2.5 bg-white/80 rounded-lg border border-red-100 text-xs text-red-900">
                   <strong>Alasan Anda:</strong> {candidateResponse.note}
@@ -389,7 +420,10 @@ export default function OfferingActionCard({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={() => setIsAcceptModalOpen(true)}
+              onClick={() => {
+                setErrorMessage("");
+                setIsAcceptModalOpen(true);
+              }}
               className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-all flex items-center gap-2"
             >
               <CheckCircle2 className="w-4 h-4" />
@@ -398,7 +432,10 @@ export default function OfferingActionCard({
 
             <button
               type="button"
-              onClick={() => setIsDeclineModalOpen(true)}
+              onClick={() => {
+                setErrorMessage("");
+                setIsDeclineModalOpen(true);
+              }}
               className="px-4 py-2.5 bg-white hover:bg-red-50 text-red-600 hover:text-red-700 text-xs font-bold rounded-xl border border-red-200 shadow-sm transition-all flex items-center gap-2"
             >
               <XCircle className="w-4 h-4" />
@@ -493,7 +530,10 @@ export default function OfferingActionCard({
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-100">
               <button
                 type="button"
-                onClick={() => setIsAcceptModalOpen(false)}
+                onClick={() => {
+                  setIsAcceptModalOpen(false);
+                  setErrorMessage("");
+                }}
                 disabled={isSubmitting}
                 className="px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-100 rounded-xl transition-colors"
               >
@@ -578,7 +618,10 @@ export default function OfferingActionCard({
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-100">
               <button
                 type="button"
-                onClick={() => setIsDeclineModalOpen(false)}
+                onClick={() => {
+                  setIsDeclineModalOpen(false);
+                  setErrorMessage("");
+                }}
                 disabled={isSubmitting}
                 className="px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-100 rounded-xl transition-colors"
               >

@@ -111,10 +111,27 @@ export default function JobDetailClient({
         });
       }
 
-      setJob({ ...initialJob, timeline: formattedTimeline, globalStatus: initialJob.status === 'DRAFT' ? 'Draft' : initialJob.status, posisi: initialJob.positionName || initialJob.position?.name || "Posisi Umum" });
+      const normalizeStatusLabel = (raw?: string | null) => {
+        const up = (raw || "").toUpperCase();
+        if (up === "DRAFT") return "Draft";
+        if (up === "ACTIVE") return "Active";
+        if (up === "OVERDUE") return "Overdue";
+        if (up === "CLOSED") return "Closed";
+        return raw || "Draft";
+      };
+
+      setJob({ ...initialJob, timeline: formattedTimeline, globalStatus: normalizeStatusLabel(initialJob.status), posisi: initialJob.positionName || initialJob.position?.name || "Posisi Umum" });
     } else {
+      const normalizeStatusLabel = (raw?: string | null) => {
+        const up = (raw || "").toUpperCase();
+        if (up === "DRAFT") return "Draft";
+        if (up === "ACTIVE") return "Active";
+        if (up === "OVERDUE") return "Overdue";
+        if (up === "CLOSED") return "Closed";
+        return raw || "Draft";
+      };
       const previewTimeline = calculateTimelines(initialJob.publishedDate || new Date().toISOString(), initialJob.requiresSkillTest, config);
-      setJob({ ...initialJob, timeline: previewTimeline, globalStatus: initialJob.status === 'DRAFT' ? 'Draft' : initialJob.status, posisi: initialJob.positionName || initialJob.position?.name || "Posisi Umum" });
+      setJob({ ...initialJob, timeline: previewTimeline, globalStatus: normalizeStatusLabel(initialJob.status), posisi: initialJob.positionName || initialJob.position?.name || "Posisi Umum" });
     }
     setSlaConfig(config);
 
@@ -306,47 +323,64 @@ export default function JobDetailClient({
     saveJobState({ ...job, timeline: updatedTimeline });
   };
 
-  const submitOverdueFeedback = () => {
-    if (!feedbackText.trim()) return;
+  const submitOverdueFeedback = async () => {
+    if (!feedbackText.trim() || !showFeedbackModal) return;
 
-    const updatedTimeline = job.timeline.map((t: any) => {
-      if (t.id === showFeedbackModal) {
-        return { ...t, overdueNotes: feedbackText };
+    try {
+      const { markJobTimelineOverdue } = await import("@/app/actions/job");
+      const res = await markJobTimelineOverdue(
+        job.id,
+        showFeedbackModal,
+        feedbackText.trim()
+      );
+      if (!res.success) {
+        modal.alert("Error", res.error || "Gagal menyimpan catatan overdue.");
+        return;
       }
-      return t;
-    });
 
-    saveJobState({
-      ...job,
-      timeline: updatedTimeline,
-      globalStatus: "Overdue", // Permanently mark global status as overdue
-    });
+      const updatedTimeline = job.timeline.map((t: any) => {
+        if (t.id === showFeedbackModal) {
+          return { ...t, status: "Overdue", overdueNotes: feedbackText.trim() };
+        }
+        return t;
+      });
 
-    setShowFeedbackModal(null);
-    setFeedbackText("");
+      saveJobState({
+        ...job,
+        status: "OVERDUE",
+        timeline: updatedTimeline,
+        globalStatus: "Overdue",
+      });
+
+      setShowFeedbackModal(null);
+      setFeedbackText("");
+      router.refresh();
+    } catch {
+      modal.alert("Error", "Terjadi kesalahan saat menyimpan catatan overdue.");
+    }
   };
 
   const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "Draft":
+    switch ((status || "").toUpperCase()) {
+      case "DRAFT":
         return (
           <span className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-xs font-bold uppercase border border-gray-300">
             Draft
           </span>
         );
-      case "Active":
+      case "ACTIVE":
         return (
           <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full text-xs font-bold uppercase border border-emerald-300">
             Active
           </span>
         );
-      case "Overdue":
+      case "OVERDUE":
         return (
           <span className="px-3 py-1 bg-red-100 text-red-800 rounded-full text-xs font-bold uppercase border border-red-300">
             Overdue
           </span>
         );
-      case "Closed":
+      case "CLOSED":
         return (
           <span className="px-3 py-1 bg-slate-800 text-white rounded-full text-xs font-bold uppercase border border-slate-900">
             Closed
@@ -532,14 +566,19 @@ export default function JobDetailClient({
                       placeholder="Input No Form B1"
                     />
                     <button onClick={async () => {
-                      const { updateJobOpening } = await import("@/app/actions/job");
-                      const res = await updateJobOpening(job.id, { noFormB1: tempB1 });
-                      if (res.success) {
-                        saveJobState({ ...job, noFormB1: tempB1 });
-                      } else {
-                        modal.alert("Error", res.error || "Gagal menyimpan B1");
+                      try {
+                        const { updateJobOpening } = await import("@/app/actions/job");
+                        const res = await updateJobOpening(job.id, { noFormB1: tempB1 });
+                        if (res.success) {
+                          saveJobState({ ...job, noFormB1: tempB1 });
+                        } else {
+                          modal.alert("Error", res.error || "Gagal menyimpan B1");
+                        }
+                      } catch {
+                        modal.alert("Error", "Terjadi kesalahan saat menyimpan No Form B1.");
+                      } finally {
+                        setIsEditingB1(false);
                       }
-                      setIsEditingB1(false);
                     }} className="text-xs font-semibold bg-primary text-white px-2.5 py-1.5 rounded hover:bg-primary-container transition-colors">Save</button>
                     <button onClick={() => setIsEditingB1(false)} className="text-xs font-semibold bg-surface-container-low text-on-surface-variant px-2.5 py-1.5 rounded hover:bg-surface-container transition-colors">Cancel</button>
                   </div>

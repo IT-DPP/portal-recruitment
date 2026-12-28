@@ -97,15 +97,19 @@ export default function SiteClient({ initialData, customers, provinces, cities, 
         });
         setIsModalOpen(false);
       } catch (error: any) {
-         console.error(error);
+        console.error(error);
+        await modal.alert("Error", error?.message || "Gagal menyimpan data site operasional.");
       }
     });
   };
 
   const handleDelete = async (id: string) => {
-    if(await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini?", true)) {
+    if (await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini?", true)) {
       startTransition(async () => {
-         await deleteSite(id);
+        const res = await deleteSite(id);
+        if (!res.success) {
+          await modal.alert("Gagal Menghapus", res.error || "Data site tidak dapat dihapus karena masih digunakan.");
+        }
       });
     }
   };

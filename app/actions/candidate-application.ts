@@ -7,7 +7,8 @@ import { revalidatePath } from "next/cache";
 import { v4 as uuidv4 } from "uuid";
 import { encryptField } from "@/lib/crypto";
 import { isJobQuotaFulfilled } from "@/lib/job-fulfillment";
-import { archiveActiveApplicationsForClosedJob } from "@/app/actions/job";
+import { archiveActiveApplicationsForClosedJob } from "@/lib/application-archive";
+import { requireStaffSession } from "@/lib/auth-guard";
 import { OfferingLetterStatus, McuFitnessStatus } from "@prisma/client";
 
 interface FileAttachment {
@@ -700,6 +701,11 @@ export async function resolveOfferDeclined(
  * Fetch active job openings for candidate move proposal with debounced search support
  */
 export async function getActiveJobOpeningsForMove(excludeJobId?: string) {
+  const auth = await requireStaffSession();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error, data: [] };
+  }
+
   try {
     const jobs = await prisma.jobOpening.findMany({
       where: {
@@ -824,8 +830,23 @@ export async function respondToJobMoveProposal(
         },
       });
 
-      if (!targetJob) {
+      if (!targetJob || targetJob.deletedAt || targetJob.status !== "ACTIVE") {
         return { success: false, error: "Lowongan tujuan sudah tidak aktif atau tidak ditemukan." };
+      }
+
+      const targetHiredCount = await prisma.application.count({
+        where: { jobId: targetJobId, status: "HIRED", deletedAt: null },
+      });
+      if (isJobQuotaFulfilled(targetHiredCount, targetJob.jumlahPermintaan, targetJob.headcountTarget)) {
+        await prisma.jobOpening.update({
+          where: { id: targetJobId },
+          data: { status: "CLOSED", headcountFulfilled: targetHiredCount },
+        });
+        await archiveActiveApplicationsForClosedJob(
+          targetJobId,
+          "Lowongan telah ditutup karena kebutuhan kandidat (kuota) telah terpenuhi."
+        );
+        return { success: false, error: "Maaf, kuota lowongan tujuan sudah terpenuhi dan ditutup." };
       }
 
       const firstStage = targetJob.timeline?.[0]?.stage || await prisma.masterPipelineStage.findFirst({ orderBy: { orderIndex: "asc" } });
@@ -853,57 +874,58 @@ export async function respondToJobMoveProposal(
         messages,
       };
 
-      // 1. Mark previous application as WITHDRAWN so candidate can transition cleanly
-      await prisma.application.update({
-        where: { id: appId },
-        data: {
-          status: "WITHDRAWN",
-          stageData: updatedOldStageData,
-          history: {
-            create: {
-              stageId: null,
-              stageName: "Transferred",
-              note: `Lamaran dialihkan ke lowongan ${moveProposal.targetJobTitle} atas persetujuan kandidat.`,
-            },
-          },
-        },
-      });
-
-      // 2. Create new active application for target job opening
       const prevJobTitle = application.job?.position?.name || application.job?.positionName || "Lowongan Sebelumnya";
-      await prisma.application.create({
-        data: {
-          jobId: targetJobId,
-          candidateProfileId: application.candidateProfileId,
-          currentStageId: firstStage?.id || null,
-          status: "ACTIVE",
-          stageData: {
-            transferredFrom: {
-              previousApplicationId: application.id,
-              previousJobId: application.jobId,
-              previousJobTitle: prevJobTitle,
-              transferredAt: new Date().toISOString(),
-            },
-            messages: [
-              {
-                id: uuidv4(),
-                sender: "SYSTEM",
-                senderName: "Sistem Rekrutmen",
-                stage: firstStage?.id || "stage_1",
-                text: `Lamaran dialihkan dari posisi "${prevJobTitle}" atas persetujuan kandidat. Anda memulai proses seleksi untuk lowongan ini dari tahap awal.`,
-                date: new Date().toISOString(),
+
+      // Atomic transition: mark previous application WITHDRAWN and create new ACTIVE application together
+      await prisma.$transaction([
+        prisma.application.update({
+          where: { id: appId },
+          data: {
+            status: "WITHDRAWN",
+            stageData: updatedOldStageData,
+            history: {
+              create: {
+                stageId: null,
+                stageName: "Transferred",
+                note: `Lamaran dialihkan ke lowongan ${moveProposal.targetJobTitle} atas persetujuan kandidat.`,
               },
-            ],
-          },
-          history: {
-            create: {
-              stageId: firstStage?.id || null,
-              stageName: firstStage?.name || "Administration",
-              note: `Lamaran baru hasil pengalihan dari lowongan "${prevJobTitle}" atas persetujuan kandidat.`,
             },
           },
-        },
-      });
+        }),
+        prisma.application.create({
+          data: {
+            jobId: targetJobId,
+            candidateProfileId: application.candidateProfileId,
+            currentStageId: firstStage?.id || null,
+            status: "ACTIVE",
+            stageData: {
+              transferredFrom: {
+                previousApplicationId: application.id,
+                previousJobId: application.jobId,
+                previousJobTitle: prevJobTitle,
+                transferredAt: new Date().toISOString(),
+              },
+              messages: [
+                {
+                  id: uuidv4(),
+                  sender: "SYSTEM",
+                  senderName: "Sistem Rekrutmen",
+                  stage: firstStage?.id || "stage_1",
+                  text: `Lamaran dialihkan dari posisi "${prevJobTitle}" atas persetujuan kandidat. Anda memulai proses seleksi untuk lowongan ini dari tahap awal.`,
+                  date: new Date().toISOString(),
+                },
+              ],
+            },
+            history: {
+              create: {
+                stageId: firstStage?.id || null,
+                stageName: firstStage?.name || "Administration",
+                note: `Lamaran baru hasil pengalihan dari lowongan "${prevJobTitle}" atas persetujuan kandidat.`,
+              },
+            },
+          },
+        }),
+      ]);
 
       revalidatePath("/candidate/history");
       revalidatePath("/candidate/past-applications");

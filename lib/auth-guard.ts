@@ -101,10 +101,15 @@ export function isApplicationKeyOwnedByCandidate(
   if (!normalized.startsWith("applications/")) return false;
 
   const segments = normalized.split("/");
-  const targetId = segments[2];
-  if (!targetId) return false;
+  const seg1 = segments[1];
+  const seg2 = segments[2];
+  if (!seg1 && !seg2) return false;
 
-  return targetId === candidateProfileId || applicationIds.includes(targetId);
+  return (
+    seg2 === candidateProfileId ||
+    (Boolean(seg2) && applicationIds.includes(seg2)) ||
+    (Boolean(seg1) && applicationIds.includes(seg1))
+  );
 }
 
 const ALLOWED_UPLOAD_MIME_TYPES = new Set([

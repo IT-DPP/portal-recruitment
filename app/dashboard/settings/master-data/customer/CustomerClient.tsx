@@ -52,9 +52,12 @@ export default function CustomerClient({ initialData }: CustomerClientProps) {
   };
 
   const handleDelete = async (id: string) => {
-    if(await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini? Aksi ini berpotensi memutus relasi terkait.", true)) {
+    if (await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini? Aksi ini berpotensi memutus relasi terkait.", true)) {
       startTransition(async () => {
-         await deleteCustomer(id);
+        const res = await deleteCustomer(id);
+        if (!res.success) {
+          await modal.alert("Gagal Menghapus", res.error || "Data customer tidak dapat dihapus karena masih terhubung dengan lowongan/site.");
+        }
       });
     }
   };

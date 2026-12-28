@@ -44,7 +44,18 @@ export default function PipelineClient({
 
   // Search & Filters
   const [searchInput, setSearchInput] = useState("");
+  const [candidateIdFilter, setCandidateIdFilter] = useState<string>("");
   const debouncedSearch = useDebounce(searchInput, 400);
+
+  // Read optional ?candidate=<id> deep-link query param on mount
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const candParam = params.get("candidate");
+    if (candParam) {
+      setCandidateIdFilter(candParam);
+    }
+  }, []);
 
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [filterNoRegistrasi, setFilterNoRegistrasi] = useState("");
@@ -113,20 +124,27 @@ export default function PipelineClient({
     }
 
     startTransition(async () => {
-      const res = await getFilteredPipelineData({
-        search: debouncedSearch,
-        noRegistrasi: activeFilters.noRegistrasi,
-        position: activeFilters.position,
-        customerId: activeFilters.customer,
-        noFormB1: activeFilters.noFormB1,
-        startDate: activeFilters.startDate,
-        endDate: activeFilters.endDate,
-      });
+      try {
+        const res = await getFilteredPipelineData({
+          search: debouncedSearch,
+          noRegistrasi: activeFilters.noRegistrasi,
+          position: activeFilters.position,
+          customerId: activeFilters.customer,
+          noFormB1: activeFilters.noFormB1,
+          startDate: activeFilters.startDate,
+          endDate: activeFilters.endDate,
+        });
 
-      if (res.success && res.data) {
-        setJobs(res.data.jobs);
-        setApplications(res.data.applications);
-        setCandidateProfiles(mapProfiles(res.data.applications));
+        if (res.success && res.data) {
+          setServerError(null);
+          setJobs(res.data.jobs);
+          setApplications(res.data.applications);
+          setCandidateProfiles(mapProfiles(res.data.applications));
+        } else {
+          setServerError(res.error || "Gagal memuat data pipeline.");
+        }
+      } catch {
+        setServerError("Terjadi kesalahan koneksi saat memuat pipeline.");
       }
     });
   }, [debouncedSearch, activeFilters, hasMounted]);
@@ -169,9 +187,17 @@ export default function PipelineClient({
     }));
   };
 
-  // Filter application cards by active status
+  // Filter application cards by active status & optional ?candidate= deep-link
   const filteredApps = applications.filter((app) => {
     if (app.status === "REJECTED") return false;
+    if (
+      candidateIdFilter &&
+      app.candidateProfileId !== candidateIdFilter &&
+      app.candidateProfile?.userId !== candidateIdFilter &&
+      app.id !== candidateIdFilter
+    ) {
+      return false;
+    }
     const stageObj = stages.find((s) => s.id === app.currentStageId);
     const stageName = (stageObj?.name || "").toLowerCase();
     const isPostMcuStage =
@@ -245,7 +271,11 @@ export default function PipelineClient({
     const uniquePositions = Array.from(
       new Set(
         sourceJobs
-          .filter((j) => j.status === "ACTIVE" && getJobPositionName(j))
+          .filter(
+            (j) =>
+              (j.status === "ACTIVE" || j.status === "OVERDUE") &&
+              getJobPositionName(j)
+          )
           .map((j) => getJobPositionName(j))
       )
     ).sort();
@@ -319,7 +349,7 @@ export default function PipelineClient({
         <div className="shrink-0">
           <h2 className="text-2xl font-bold text-[#0A2540] tracking-tight">Pipeline Dashboard</h2>
           <p className="text-xs text-slate-500 font-medium">
-            Monitor dan loloskan kandidat di seluruh tahapan rekrutmen aktif secara perorangan maupun massal.
+            Monitor dan loloskan kandidat di seluruh tahapan rekrutmen aktif.
           </p>
         </div>
 
@@ -359,6 +389,29 @@ export default function PipelineClient({
           </button>
         </div>
       </div>
+
+      {/* Active Candidate Deep-Link Banner */}
+      {candidateIdFilter && (
+        <div className="p-3 rounded-xl border bg-blue-50 text-blue-900 border-blue-200 text-xs font-semibold flex items-center justify-between shrink-0">
+          <span>
+            Menampilkan pipeline khusus untuk kandidat terpilih.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setCandidateIdFilter("");
+              if (typeof window !== "undefined") {
+                const url = new URL(window.location.href);
+                url.searchParams.delete("candidate");
+                window.history.replaceState({}, "", url.pathname + url.search);
+              }
+            }}
+            className="px-2.5 py-1 bg-white border border-blue-200 text-blue-700 hover:bg-blue-100 rounded-lg text-[11px] font-bold transition-colors"
+          >
+            Tampilkan Semua Kandidat
+          </button>
+        </div>
+      )}
 
       {/* Server Error Banner */}
       {serverError && (
@@ -414,7 +467,21 @@ export default function PipelineClient({
                   const slaInfo = getAppSlaInfo(app);
                   const isAppOverdue = slaInfo.status === "overdue";
                   const overdueDays = slaInfo.overdueDays;
-                  const hasNote = app.stageNotes && app.stageNotes[app.currentStageId];
+                  let parsedStageData: Record<string, any> = {};
+                  if (app.stageData) {
+                    try {
+                      parsedStageData =
+                        typeof app.stageData === "string"
+                          ? JSON.parse(app.stageData)
+                          : app.stageData;
+                    } catch {
+                      parsedStageData = {};
+                    }
+                  }
+                  const hasNote =
+                    (parsedStageData.stageNotes &&
+                      parsedStageData.stageNotes[app.currentStageId]) ||
+                    (app.stageNotes && app.stageNotes[app.currentStageId]);
 
                   return (
                     <div

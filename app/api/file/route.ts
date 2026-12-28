@@ -187,36 +187,40 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // 3. Built-in fallback for seeded dummy documents & candidate avatars
-    const lowerKey = key.toLowerCase();
-    const isImage =
-      lowerKey.endsWith(".jpg") ||
-      lowerKey.endsWith(".jpeg") ||
-      lowerKey.endsWith(".png") ||
-      lowerKey.endsWith(".webp");
+    // 3. Built-in fallback strictly for seeded dummy documents & candidate avatars (documents/CAND-...)
+    if (/^documents\/CAND-/i.test(key)) {
+      const lowerKey = key.toLowerCase();
+      const isImage =
+        lowerKey.endsWith(".jpg") ||
+        lowerKey.endsWith(".jpeg") ||
+        lowerKey.endsWith(".png") ||
+        lowerKey.endsWith(".webp");
 
-    if (isImage) {
-      const svg = generateDummyAvatarSvg(key);
-      return new NextResponse(svg, {
+      if (isImage) {
+        const svg = generateDummyAvatarSvg(key);
+        return new NextResponse(svg, {
+          status: 200,
+          headers: {
+            "Content-Type": "image/svg+xml; charset=utf-8",
+            "Cache-Control": "public, max-age=86400",
+          },
+        });
+      }
+
+      const pdfBuffer = generateDummyPdfBuffer(key);
+      const pdfName = fileName.endsWith(".pdf") ? fileName : `${fileName}.pdf`;
+
+      return new NextResponse(new Uint8Array(pdfBuffer), {
         status: 200,
         headers: {
-          "Content-Type": "image/svg+xml; charset=utf-8",
-          "Cache-Control": "public, max-age=86400",
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `${dispositionType}; filename="${pdfName}"`,
+          "Cache-Control": "private, max-age=3600",
         },
       });
     }
 
-    const pdfBuffer = generateDummyPdfBuffer(key);
-    const pdfName = fileName.endsWith(".pdf") ? fileName : `${fileName}.pdf`;
-
-    return new NextResponse(new Uint8Array(pdfBuffer), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/pdf",
-        "Content-Disposition": `${dispositionType}; filename="${pdfName}"`,
-        "Cache-Control": "private, max-age=3600",
-      },
-    });
+    return new NextResponse("File not found", { status: 404 });
   } catch (error) {
     console.error("Error serving file:", error);
     return new NextResponse("Error serving file", { status: 500 });

@@ -286,7 +286,7 @@ export default function GenerateDocumentsClient({
       ]);
       setHak(["Uang Saku : Rp. 1.250.000,00."]);
       setBenefit([
-        "BPJS Ketenaga Kerjaan (selama Magang)",
+        "BPJS Ketenagakerjaan (selama Magang)",
         "Makan Siang (Natura)",
       ]);
     }
@@ -328,10 +328,7 @@ export default function GenerateDocumentsClient({
   const [mcuFilterSite, setMcuFilterSite] = useState<string>("");
   const [mcuFilterCustomer, setMcuFilterCustomer] = useState<string>("");
   const [mcuSearchQuery, setMcuSearchQuery] = useState<string>("");
-  const [mcuSelectedCandIds, setMcuSelectedCandIds] = useState<string[]>([
-    "mock-mcu-1",
-    "mock-mcu-2",
-  ]);
+  const [mcuSelectedCandIds, setMcuSelectedCandIds] = useState<string[]>([]);
   const [mcuCandidateOverrides, setMcuCandidateOverrides] = useState<
     Record<string, { kategori?: string; paketMcu?: string }>
   >({});
@@ -443,8 +440,9 @@ export default function GenerateDocumentsClient({
     return jobs.find((j) => j.id === selectedJobId);
   }, [jobs, selectedJobId]);
 
-  // Helper to determine if candidate is at offering stage or above
+  // Helper to determine if candidate is at offering stage or above (excluding rejected/withdrawn)
   const isOfferingOrAbove = (app: any) => {
+    if (app.status === "REJECTED" || app.status === "WITHDRAWN") return false;
     const stageId = (app.currentStageId || "").toLowerCase();
     const stageName = (app.currentStage?.name || "").toLowerCase();
     const orderIndex = app.currentStage?.orderIndex;
@@ -624,11 +622,13 @@ export default function GenerateDocumentsClient({
 
     return applications.filter((app) => {
       if (!bastSelectedJobs.includes(app.jobId)) return false;
+      if (app.status === "REJECTED" || app.status === "WITHDRAWN") return false;
+      const orderIndex = app.currentStage?.orderIndex;
       return (
         app.status === "HIRED" ||
         app.currentStageId === "stage_6" ||
         app.currentStageId === "stage_7" ||
-        !app.currentStageId
+        (typeof orderIndex === "number" && orderIndex >= 6)
       );
     });
   }, [applications, bastSelectedJobs]);
@@ -951,8 +951,9 @@ export default function GenerateDocumentsClient({
     return MCU_CLINICS.find((c) => c.id === mcuClinicId) || MCU_CLINICS[0];
   }, [clinics, mcuClinicId]);
 
-  // Helper to determine if an application reached MCU stage
+  // Helper to determine if an application reached MCU stage (excluding rejected/withdrawn)
   const isCandidateAtMcuStage = (app: any) => {
+    if (app.status === "REJECTED" || app.status === "WITHDRAWN") return false;
     const stageId = (app.currentStageId || "").toLowerCase();
     const stageName = (app.currentStage?.name || "").toLowerCase();
     const orderIndex = app.currentStage?.orderIndex;
@@ -1158,7 +1159,15 @@ export default function GenerateDocumentsClient({
       alert("Harap lengkapi Nomor Surat, Lowongan, dan Kandidat.");
       return;
     }
-    generateOfferingLetterDocx(olFormData, "/logo_company.png");
+    try {
+      setIsDownloading(true);
+      await generateOfferingLetterDocx(olFormData, "/logo_company.png");
+    } catch (err) {
+      console.error("Error generating Offering DOCX:", err);
+      alert("Gagal mengunduh dokumen Offering Letter (.docx).");
+    } finally {
+      setIsDownloading(false);
+    }
   };
 
   const handleDownloadOfferingPdf = async () => {
@@ -1167,12 +1176,18 @@ export default function GenerateDocumentsClient({
       return;
     }
     setIsDownloading(true);
-    await generatePdfFromElement(
-      "offering-pdf-template",
-      `Offering_Letter_${candidateFullName.replace(/\s+/g, "_")}`,
-      "/logo_company.png",
-    );
-    setIsDownloading(false);
+    try {
+      await generatePdfFromElement(
+        "offering-pdf-template",
+        `Offering_Letter_${candidateFullName.replace(/\s+/g, "_")}`,
+        "/logo_company.png",
+      );
+    } catch (err) {
+      console.error("Error generating Offering PDF:", err);
+      alert("Gagal mengunduh dokumen Offering Letter (.pdf).");
+    } finally {
+      setIsDownloading(false);
+    }
   };
 
   const handlePreviewOfferingPdf = async () => {
@@ -1181,33 +1196,39 @@ export default function GenerateDocumentsClient({
       return;
     }
     setIsGeneratingPreview(true);
-    const result = await generatePdfPreviewUrlFromElement(
-      "offering-pdf-template",
-      "/logo_company.png",
-    );
-    setIsGeneratingPreview(false);
-    if (!result) return;
+    try {
+      const result = await generatePdfPreviewUrlFromElement(
+        "offering-pdf-template",
+        "/logo_company.png",
+      );
+      if (!result) return;
 
-    if (pdfPreviewUrlRef.current) {
-      URL.revokeObjectURL(pdfPreviewUrlRef.current);
-    }
-    pdfPreviewUrlRef.current = result.url;
-    setPdfPreviewState({
-      docType: "offering",
-      url: result.url,
-      sizeKb: result.sizeKb,
-      generatedAt: new Date().toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      }),
-    });
-    setTimeout(() => {
-      pdfPreviewRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
+      if (pdfPreviewUrlRef.current) {
+        URL.revokeObjectURL(pdfPreviewUrlRef.current);
+      }
+      pdfPreviewUrlRef.current = result.url;
+      setPdfPreviewState({
+        docType: "offering",
+        url: result.url,
+        sizeKb: result.sizeKb,
+        generatedAt: new Date().toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
       });
-    }, 100);
+      setTimeout(() => {
+        pdfPreviewRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }, 100);
+    } catch (err) {
+      console.error("Error previewing Offering PDF:", err);
+      alert("Gagal membuat pratinjau PDF Offering Letter.");
+    } finally {
+      setIsGeneratingPreview(false);
+    }
   };
 
   const handleDownloadMcuDocx = async () => {
@@ -1245,7 +1266,15 @@ export default function GenerateDocumentsClient({
       signeeNama: DEFAULT_MCU_CONTACT.signee.name,
       signeeJabatan: DEFAULT_MCU_CONTACT.signee.title,
     };
-    generateMcuBatchDocx(batchData, "/logo_company.png");
+    try {
+      setIsDownloading(true);
+      await generateMcuBatchDocx(batchData, "/logo_company.png");
+    } catch (err) {
+      console.error("Error generating MCU DOCX:", err);
+      alert("Gagal mengunduh Surat Pengantar MCU (.docx).");
+    } finally {
+      setIsDownloading(false);
+    }
   };
 
   const handleDownloadMcuPdf = async () => {
@@ -1258,13 +1287,19 @@ export default function GenerateDocumentsClient({
       return;
     }
     setIsDownloading(true);
-    const cleanSurat = mcuNomorSurat.replace(/[\/\\]/g, "_");
-    await generatePdfFromElement(
-      "mcu-pdf-template",
-      `Surat_Pengantar_MCU_${cleanSurat}`,
-      "/logo_company.png",
-    );
-    setIsDownloading(false);
+    try {
+      const cleanSurat = mcuNomorSurat.replace(/[\/\\]/g, "_");
+      await generatePdfFromElement(
+        "mcu-pdf-template",
+        `Surat_Pengantar_MCU_${cleanSurat}`,
+        "/logo_company.png",
+      );
+    } catch (err) {
+      console.error("Error generating MCU PDF:", err);
+      alert("Gagal mengunduh Surat Pengantar MCU (.pdf).");
+    } finally {
+      setIsDownloading(false);
+    }
   };
 
   const handlePreviewMcuPdf = async () => {
@@ -1277,33 +1312,39 @@ export default function GenerateDocumentsClient({
       return;
     }
     setIsGeneratingPreview(true);
-    const result = await generatePdfPreviewUrlFromElement(
-      "mcu-pdf-template",
-      "/logo_company.png",
-    );
-    setIsGeneratingPreview(false);
-    if (!result) return;
+    try {
+      const result = await generatePdfPreviewUrlFromElement(
+        "mcu-pdf-template",
+        "/logo_company.png",
+      );
+      if (!result) return;
 
-    if (pdfPreviewUrlRef.current) {
-      URL.revokeObjectURL(pdfPreviewUrlRef.current);
-    }
-    pdfPreviewUrlRef.current = result.url;
-    setPdfPreviewState({
-      docType: "mcu",
-      url: result.url,
-      sizeKb: result.sizeKb,
-      generatedAt: new Date().toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      }),
-    });
-    setTimeout(() => {
-      pdfPreviewRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
+      if (pdfPreviewUrlRef.current) {
+        URL.revokeObjectURL(pdfPreviewUrlRef.current);
+      }
+      pdfPreviewUrlRef.current = result.url;
+      setPdfPreviewState({
+        docType: "mcu",
+        url: result.url,
+        sizeKb: result.sizeKb,
+        generatedAt: new Date().toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
       });
-    }, 100);
+      setTimeout(() => {
+        pdfPreviewRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }, 100);
+    } catch (err) {
+      console.error("Error previewing MCU PDF:", err);
+      alert("Gagal membuat pratinjau PDF Surat Pengantar MCU.");
+    } finally {
+      setIsGeneratingPreview(false);
+    }
   };
 
   // Current formatted date
@@ -1681,7 +1722,7 @@ export default function GenerateDocumentsClient({
                 addLabel="Tambah Hak"
                 placeholder={
                   olType === "internship"
-                    ? "Contoh: Uang Saku : Rp. 1.250.000,00,."
+                    ? "Contoh: Uang Saku : Rp. 1.250.000,00"
                     : "Contoh: Upah : Rp 6.033.000 (UMSK Kab. Bekasi 2026)"
                 }
               />
@@ -1694,7 +1735,7 @@ export default function GenerateDocumentsClient({
                 addLabel="Tambah Benefit"
                 placeholder={
                   olType === "internship"
-                    ? "Contoh: BPJS Ketenaga Kerjaan (selama Magang)"
+                    ? "Contoh: BPJS Ketenagakerjaan (selama Magang)"
                     : "Contoh: Tunjangan Lembur : Dibayarkan sesuai jam lembur actual"
                 }
               />
@@ -3132,7 +3173,7 @@ export default function GenerateDocumentsClient({
                   <p style={{ marginBottom: "10px", textAlign: "justify" }}>
                     {olType === "employee"
                       ? "Sebagai tindak lanjut proses rekrutmen di PT Dian Pandu Pratama, berikut kami informasikan perincian hak dan benefit serta tugas dan tanggung jawab calon karyawan sebagaimana yang tercantum dalam kontrak kerja sebagai berikut:"
-                      : "Sebagai tindak lanjut proses rekrutmen di PT Dian Pandu Pratama, berikut kami informasikan perincian hak dan benefit serta tugas dan tanggung jawab calon karyawan sebagaimana yang tercantum dalam kontrak kerja sebagai berikut:"}
+                      : "Sebagai tindak lanjut proses rekrutmen program magang di PT Dian Pandu Pratama, berikut kami informasikan perincian hak dan benefit serta tugas dan tanggung jawab calon peserta magang sebagaimana yang tercantum dalam perjanjian magang sebagai berikut:"}
                   </p>
 
                   {/* Detail Fields Table */}
@@ -3410,7 +3451,7 @@ export default function GenerateDocumentsClient({
                     <p style={{ marginBottom: "6px", textAlign: "justify" }}>
                       {olType === "employee"
                         ? "Demikian Surat Penawaran Kerja ini kami sampaikan."
-                        : `Demikian Offering Letter ini kami sampaikan. Apabila Anda setuju dengan penawaran yang diberikan, silahkan tanda tangani offering letter ini di tempat yang sudah disediakan. Apabila masih ada hal-hal yang ingin ditanyakan seputar penawaran kerja ini, silahkan menghubungi tim recruitment untuk pertanyaan lebih lanjut. Atas perhatian dan Kerjasama kami ucapkan terima kasih.`}
+                        : `Demikian Offering Letter ini kami sampaikan. Apabila Anda setuju dengan penawaran yang diberikan, silakan tanda tangani offering letter ini di tempat yang sudah disediakan. Apabila masih ada hal-hal yang ingin ditanyakan seputar penawaran kerja ini, silakan menghubungi tim recruitment untuk pertanyaan lebih lanjut. Atas perhatian dan kerja sama kami ucapkan terima kasih.`}
                     </p>
 
                     {olType === "employee" && (

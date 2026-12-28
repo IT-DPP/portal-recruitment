@@ -477,9 +477,19 @@ export default function AddTalentPoolPage() {
                   placeholder="Pilih atau ketik Kota/Kabupaten"
                 />
                 <datalist id="city-options">
-                  {cities.map((c) => (
-                    <option key={c.id} value={c.name} />
-                  ))}
+                  {(() => {
+                    const matchedProv = provinces.find(
+                      (p) =>
+                        p.name?.toLowerCase() ===
+                        formData.province?.trim().toLowerCase()
+                    );
+                    const filteredCities = matchedProv
+                      ? cities.filter((c) => c.provinceId === matchedProv.id)
+                      : cities;
+                    return filteredCities.map((c) => (
+                      <option key={c.id} value={c.name} />
+                    ));
+                  })()}
                 </datalist>
               </div>
             </div>

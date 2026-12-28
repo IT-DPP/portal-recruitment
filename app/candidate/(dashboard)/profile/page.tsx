@@ -61,63 +61,123 @@ export default function CandidateProfilePage() {
 
   useEffect(() => {
     async function loadInitialData() {
-      // 1. Fetch Master Data concurrently
-      const [provRes, cityRes, instRes] = await Promise.all([
-        getProvinces(),
-        getCities(),
-        getInstitutes(),
-      ]);
+      try {
+        // 1. Fetch Master Data concurrently
+        const [provRes, cityRes, instRes] = await Promise.all([
+          getProvinces(),
+          getCities(),
+          getInstitutes(),
+        ]);
 
-      if (provRes.success) setProvinces(provRes.data || []);
-      if (cityRes.success) setCities(cityRes.data || []);
-      if (instRes.success) setInstitutes(instRes.data || []);
+        if (provRes.success) setProvinces(provRes.data || []);
+        if (cityRes.success) setCities(cityRes.data || []);
+        if (instRes.success) setInstitutes(instRes.data || []);
 
-      // 2. Fetch User Profile
-      const profRes = await getCandidateProfile();
-      if (profRes.success && profRes.data) {
-        const p = profRes.data as any;
-        const u = p.user || {};
-        
-        const docs: any = {};
-        if (p.documents) {
-           p.documents.forEach((d: any) => {
-             const key = `file${d.documentType.charAt(0).toUpperCase() + d.documentType.slice(1)}`;
-             // Ensure public URL is formed correctly or we can just pass the S3 URL. We'll pass the generic url to FileUpload
-             docs[key] = {
-               url: d.fileUrl,
-               name: d.fileUrl.split("/").pop() || "Document",
-               type: d.mimeType || "application/pdf",
-               objectKey: d.objectKey,
-             }
-           });
+        // 2. Fetch User Profile
+        const profRes = await getCandidateProfile();
+        if (profRes.success && profRes.data) {
+          const p = profRes.data as any;
+          const u = p.user || {};
+
+          const docs: any = {};
+          const docTypeToFieldKey = (rawType?: string | null): string | null => {
+            const t = (rawType || "").toLowerCase().trim();
+            if (t === "cv" || t === "curriculum vitae") return "fileCv";
+            if (t === "ijazah" || t === "ijazah terakhir") return "fileIjazah";
+            if (t === "ktp" || t === "kartu tanda penduduk") return "fileKtp";
+            if (t === "kk" || t === "kartu keluarga") return "fileKk";
+            if (
+              t === "sertifikat" ||
+              t === "sertifikat bnsp" ||
+              t === "sertifikat pendukung" ||
+              t === "bnsp" ||
+              t === "certificate"
+            ) {
+              return "fileSertifikat";
+            }
+            if (
+              t === "photo" ||
+              t === "pas foto" ||
+              t === "pas photo" ||
+              t === "foto"
+            ) {
+              return "filePhoto";
+            }
+            if (!t) return null;
+            return `file${t.charAt(0).toUpperCase() + t.slice(1)}`;
+          };
+
+          if (Array.isArray(p.documents)) {
+            const extractCleanDocName = (fileUrl?: string | null, objectKey?: string | null, fallbackType?: string) => {
+              const rawKey = objectKey || (() => {
+                if (!fileUrl) return "";
+                if (fileUrl.includes("key=")) {
+                  try {
+                    const parsed = new URL(fileUrl, "http://localhost");
+                    return decodeURIComponent(parsed.searchParams.get("key") || "");
+                  } catch {
+                    const m = fileUrl.match(/[?&]key=([^&]+)/);
+                    return m ? decodeURIComponent(m[1]) : "";
+                  }
+                }
+                return fileUrl;
+              })();
+              const base = (rawKey || "").split("/").pop() || "";
+              if (!base || base.startsWith("file?")) {
+                return fallbackType ? `Dokumen ${fallbackType.toUpperCase()}` : "Dokumen";
+              }
+              return base;
+            };
+
+            p.documents.forEach((d: any) => {
+              const key = docTypeToFieldKey(d.documentType);
+              if (!key) return;
+              docs[key] = {
+                url: d.fileUrl || "",
+                fileUrl: d.fileUrl || "",
+                name: extractCleanDocName(d.fileUrl, d.objectKey, d.documentType),
+                type: d.mimeType || "application/pdf",
+                objectKey: d.objectKey,
+              };
+            });
+          }
+
+          const parsedBirth = p.birthDate ? new Date(p.birthDate) : null;
+          const safeBirthDate =
+            parsedBirth && !Number.isNaN(parsedBirth.getTime())
+              ? parsedBirth.toISOString().split("T")[0]
+              : "";
+
+          setFormData(prev => ({
+            ...prev,
+            email: u.email || "",
+            fullName: u.name || "",
+            nik: p.nik || "",
+            kk: p.kk || "",
+            birthPlace: p.birthPlace || "",
+            birthDate: safeBirthDate,
+            gender: p.gender || "",
+            religion: p.religion || "",
+            maritalStatus: p.maritalStatus || "",
+            whatsapp: p.whatsapp || "",
+            emergencyContact: p.emergencyContact || "",
+            domicileAddress: p.domicileAddress || "",
+            currentAddress: p.currentAddress || "",
+            province: p.province?.name || (provRes.data || []).find((pr: any) => pr.id === p.provinceId)?.name || p.provinceId || "",
+            city: p.city?.name || (cityRes.data || []).find((ci: any) => ci.id === p.cityId)?.name || p.cityId || "",
+            educationType: p.educationType || "",
+            latestEducation: p.latestEducation || "",
+            educationInstitution: p.educationInstitution || "",
+            trainingCenterType: p.trainingCenterType || "",
+            trainingCenter: p.trainingCenterName || "",
+            ...docs
+          }));
         }
-
-        setFormData(prev => ({
-          ...prev,
-          email: u.email || "",
-          fullName: u.name || "",
-          nik: p.nik || "",
-          kk: p.kk || "",
-          birthPlace: p.birthPlace || "",
-          birthDate: p.birthDate ? new Date(p.birthDate).toISOString().split('T')[0] : "",
-          gender: p.gender || "",
-          religion: p.religion || "",
-          maritalStatus: p.maritalStatus || "",
-          whatsapp: p.whatsapp || "",
-          emergencyContact: p.emergencyContact || "",
-          domicileAddress: p.domicileAddress || "",
-          currentAddress: p.currentAddress || "",
-          province: p.province?.name || (provRes.data || []).find((pr: any) => pr.id === p.provinceId)?.name || p.provinceId || "",
-          city: p.city?.name || (cityRes.data || []).find((ci: any) => ci.id === p.cityId)?.name || p.cityId || "",
-          educationType: p.educationType || "",
-          latestEducation: p.latestEducation || "",
-          educationInstitution: p.educationInstitution || "",
-          trainingCenterType: p.trainingCenterType || "",
-          trainingCenter: p.trainingCenterName || "",
-          ...docs
-        }));
+      } catch (err) {
+        console.error("Gagal memuat profil kandidat:", err);
+      } finally {
+        setIsLoadingData(false);
       }
-      setIsLoadingData(false);
     }
 
     loadInitialData();
@@ -158,10 +218,18 @@ export default function CandidateProfilePage() {
   }
 
   const handleDeleteDocument = async (field: string, type: string) => {
-    // Optimistically update UI
-    setFormData(prev => ({ ...prev, [field]: null }));
-    // Call server action to delete from DB and S3
-    await deleteCandidateDocument(type);
+    const previousValue = (formData as any)[field];
+    setFormData((prev) => ({ ...prev, [field]: null }));
+    try {
+      const res = await deleteCandidateDocument(type);
+      if (!res.success) {
+        setFormData((prev) => ({ ...prev, [field]: previousValue }));
+        alert(res.error || "Gagal menghapus dokumen.");
+      }
+    } catch {
+      setFormData((prev) => ({ ...prev, [field]: previousValue }));
+      alert("Terjadi kesalahan saat menghapus dokumen.");
+    }
   };
 
   const handlePreviewDocument = async (field: string) => {
@@ -231,7 +299,8 @@ export default function CandidateProfilePage() {
       if (!formData.latestEducation.trim()) missing.push("Tingkat Pendidikan");
       if (!formData.educationInstitution.trim()) missing.push("Nama Institusi Pendidikan");
     } else if (tabId === "dokumen") {
-      const hasFile = (f: any) => Boolean(f && (f.file || f.objectKey || f.fileUrl || f.base64));
+      const hasFile = (f: any) =>
+        Boolean(f && (f.file || f.objectKey || f.fileUrl || f.url || f.base64));
       if (!hasFile(formData.fileCv)) missing.push("Curriculum Vitae (CV)");
       if (!hasFile(formData.fileIjazah)) missing.push("Ijazah Terakhir");
       if (!hasFile(formData.fileKtp)) missing.push("Kartu Tanda Penduduk (KTP)");
@@ -343,7 +412,9 @@ export default function CandidateProfilePage() {
 
     const saved = await handleSaveAction(false);
     if (saved) {
-      router.push("/candidate/jobs");
+      setTimeout(() => {
+        router.push("/candidate/jobs");
+      }, 800);
     }
   };
 
@@ -429,6 +500,7 @@ export default function CandidateProfilePage() {
                 <label className="text-xs font-bold text-on-surface uppercase tracking-wider">Tanggal Lahir <span className="text-status-error">*</span></label>
                 <input
                   type="date"
+                  max={new Date().toISOString().split("T")[0]}
                   value={formData.birthDate}
                   onChange={(e) => handleInputChange("birthDate", e.target.value)}
                   className="w-full px-4 py-2.5 bg-surface-bright border border-outline-variant rounded-xl text-sm font-bold text-black focus:border-primary focus:ring-1 focus:ring-primary outline-none"
@@ -808,7 +880,7 @@ export default function CandidateProfilePage() {
         </div>
 
         {/* Footer Actions */}
-        <div className="px-6 py-5 bg-surface-container-lowest border-t border-table-border flex items-center justify-between">
+        <div className="px-6 py-5 bg-surface-container-lowest border-t border-table-border flex flex-wrap items-center justify-between gap-3">
           <div className="flex gap-2">
              {/* Progress Indicator Dots could go here, but simple text is fine */}
              <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider hidden md:block">
@@ -816,7 +888,7 @@ export default function CandidateProfilePage() {
              </span>
           </div>
           
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             {saveSuccess && (
               <span className="text-sm font-bold text-status-success flex items-center gap-1.5 animate-in fade-in">
                 <CheckCircle2 className="w-4 h-4" /> Saved successfully

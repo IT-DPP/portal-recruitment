@@ -174,6 +174,20 @@ export default function AdvancedCalendar({ events, onEventClick, currentDate: pr
           eventPropGetter={eventPropGetter}
           views={['month', 'week', 'day']}
           toolbar={true}
+          messages={{
+            today: "Hari Ini",
+            previous: "Sebelumnya",
+            next: "Berikutnya",
+            month: "Bulan",
+            week: "Minggu",
+            day: "Hari",
+            agenda: "Agenda",
+            date: "Tanggal",
+            time: "Waktu",
+            event: "Jadwal",
+            noEventsInRange: "Tidak ada jadwal pada rentang tanggal ini.",
+            showMore: (total) => `+${total} lainnya`,
+          }}
           date={activeDate}
           onNavigate={handleDateNavigate}
           view={currentView}

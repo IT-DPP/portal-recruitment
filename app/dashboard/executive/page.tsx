@@ -467,7 +467,7 @@ export default function ExecutiveDashboard() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
                 <div className="bg-white/5 border border-white/10 rounded-xl p-3">
                   <p className="text-[11px] font-bold text-blue-200 uppercase tracking-wider mb-0.5">End-to-End Funnel</p>
-                  <p className="text-xs text-blue-100/70">Otomasi konversi 7 tahapan seleksi</p>
+                  <p className="text-xs text-blue-100/70">Otomasi konversi 10 tahapan seleksi</p>
                 </div>
                 <div className="bg-white/5 border border-white/10 rounded-xl p-3">
                   <p className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider mb-0.5">SLA Monitoring</p>

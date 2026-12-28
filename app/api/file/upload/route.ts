@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
-import { requireRole, isObjectKeyOwnedByUser } from "@/lib/auth-guard";
+import {
+  requireRole,
+  isObjectKeyOwnedByUser,
+  isApplicationKeyOwnedByCandidate,
+} from "@/lib/auth-guard";
+import prisma from "@/lib/prisma";
 import { isS3Configured, uploadBufferToS3 } from "@/lib/s3";
 import { recordAuditLog } from "@/lib/audit-log";
 import {
@@ -30,13 +35,35 @@ export async function PUT(request: NextRequest) {
     return new NextResponse("Invalid object key", { status: 400 });
   }
 
-  // Candidates may only upload inside their own namespace or applications folder
+  // Candidates may only upload inside their own namespace or their own application folders
   if (
     (auth.user.role === "CANDIDATE" || auth.user.role === "USER") &&
-    !isObjectKeyOwnedByUser(key, auth.user.id) &&
-    !key.startsWith("applications/")
+    !isObjectKeyOwnedByUser(key, auth.user.id)
   ) {
-    return new NextResponse("Forbidden", { status: 403 });
+    let isOwnedApplicationKey = false;
+    if (key.startsWith("applications/")) {
+      const candidateProfile = await prisma.candidateProfile.findUnique({
+        where: { userId: auth.user.id },
+        select: {
+          id: true,
+          applications: {
+            where: { deletedAt: null },
+            select: { id: true },
+          },
+        },
+      });
+      if (candidateProfile) {
+        const appIds = candidateProfile.applications.map((a) => a.id);
+        isOwnedApplicationKey = isApplicationKeyOwnedByCandidate(
+          key,
+          candidateProfile.id,
+          appIds
+        );
+      }
+    }
+    if (!isOwnedApplicationKey) {
+      return new NextResponse("Forbidden", { status: 403 });
+    }
   }
 
   const contentType = (

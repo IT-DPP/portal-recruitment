@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import {
   MessageSquare,
   Send,
@@ -23,19 +23,18 @@ import {
   formatFileSize,
   validateChatAttachmentMetadata,
 } from "@/lib/chat-attachments";
+import {
+  type SyncedChatMessage,
+  createChatSyncSourceId,
+  emitChatMessageSent,
+  mergeChatMessages,
+  subscribeChatSync,
+} from "@/lib/chat-sync";
 import ChatAttachmentCard from "@/components/chat/ChatAttachmentCard";
 
 interface ApplicationMessageFeedProps {
   applicationId: string;
-  messages: Array<{
-    id?: string;
-    sender?: string;
-    senderName?: string;
-    stage?: string;
-    text: string;
-    date: string;
-    attachment?: ChatAttachment;
-  }>;
+  messages: SyncedChatMessage[];
   onRefresh?: () => void;
   className?: string;
 }
@@ -50,7 +49,37 @@ export default function ApplicationMessageFeed({
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [syncedMessages, setSyncedMessages] = useState<SyncedChatMessage[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const syncSourceIdRef = useRef<string>(
+    createChatSyncSourceId(`candidate-feed-${applicationId}`)
+  );
+
+  // Subscribe to realtime chat updates from FloatingChatWidget or other tabs
+  useEffect(() => {
+    return subscribeChatSync((event) => {
+      if (event.type === "message_sent" && event.applicationId === applicationId) {
+        setSyncedMessages((prev) => mergeChatMessages(prev, [event.message]));
+      } else if (event.type === "threads_synced") {
+        const matched = event.threads.find((t) => t.applicationId === applicationId);
+        if (matched && matched.messages.length > 0) {
+          setSyncedMessages((prev) => mergeChatMessages(prev, matched.messages));
+        }
+      }
+    }, syncSourceIdRef.current);
+  }, [applicationId]);
+
+  const displayedMessages = useMemo(
+    () => mergeChatMessages(messages, syncedMessages),
+    [messages, syncedMessages]
+  );
+
+  useEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = listRef.current.scrollHeight;
+    }
+  }, [displayedMessages.length]);
 
   const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -112,11 +141,13 @@ export default function ApplicationMessageFeed({
         text.trim(),
         uploadedAttachment
       );
-      if (res.success) {
+      if (res.success && res.message) {
+        const sentMsg = res.message;
         setText("");
         setPendingFile(null);
+        setSyncedMessages((prev) => mergeChatMessages(prev, [sentMsg]));
+        emitChatMessageSent(applicationId, sentMsg, syncSourceIdRef.current);
         if (onRefresh) onRefresh();
-        else window.location.reload();
       } else {
         setErrorMessage(res.error || "Gagal mengirim pesan.");
       }
@@ -142,13 +173,16 @@ export default function ApplicationMessageFeed({
           </h4>
         </div>
         <span className="text-[11px] font-semibold text-gray-500 bg-surface-container-low px-2.5 py-0.5 rounded-full">
-          {messages.length} Pesan
+          {displayedMessages.length} Pesan
         </span>
       </div>
 
       {/* Message List */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-50/50">
-        {messages.length === 0 ? (
+      <div
+        ref={listRef}
+        className="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-50/50"
+      >
+        {displayedMessages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center p-6 text-gray-400">
             <MessageSquare className="w-10 h-10 stroke-1 mb-2 text-gray-300" />
             <p className="text-xs font-semibold text-gray-600">Belum Ada Riwayat Pesan</p>
@@ -157,7 +191,7 @@ export default function ApplicationMessageFeed({
             </p>
           </div>
         ) : (
-          messages.map((msg, idx) => {
+          displayedMessages.map((msg, idx) => {
             const isCandidate = msg.sender === "CANDIDATE";
             return (
               <div

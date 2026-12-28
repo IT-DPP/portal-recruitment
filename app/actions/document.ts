@@ -55,6 +55,7 @@ export async function getDocumentGenerationData(): Promise<DocumentGenerationDat
     return await withRetry(async () => {
       const [jobs, applications, customers, sites, stages, clinics, provinces] = await Promise.all([
         prisma.jobOpening.findMany({
+          where: { deletedAt: null },
           include: {
             position: true,
             department: true,
@@ -66,10 +67,13 @@ export async function getDocumentGenerationData(): Promise<DocumentGenerationDat
           orderBy: { createdAt: "desc" },
         }),
         prisma.application.findMany({
+          where: { deletedAt: null },
           include: {
             candidateProfile: {
               include: {
-                user: true,
+                user: {
+                  select: { id: true, name: true, email: true, role: true, image: true },
+                },
                 city: true,
                 province: true,
                 documents: true,

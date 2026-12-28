@@ -833,6 +833,7 @@ export default function HiredCandidateStageAccordions({
             </div>
           </div>
           <div className="flex items-center gap-3">
+            {getStageSlaBadge("stage_8")}
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200">
               {trainingDocs.length} Dokumen Tersimpan
             </span>
@@ -948,6 +949,7 @@ export default function HiredCandidateStageAccordions({
             </div>
           </div>
           <div className="flex items-center gap-3">
+            {getStageSlaBadge("stage_9")}
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200">
               {inductionDocs.length} Dokumen Tersimpan
             </span>
@@ -1061,6 +1063,7 @@ export default function HiredCandidateStageAccordions({
             </div>
           </div>
           <div className="flex items-center gap-3">
+            {getStageSlaBadge("stage_10")}
             <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-600 text-white shadow-xs flex items-center gap-1.5">
               <CheckCircle className="w-3.5 h-3.5" /> HIRED
             </span>

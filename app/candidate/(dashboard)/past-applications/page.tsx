@@ -22,22 +22,27 @@ export default async function CandidateHistoryApplicationPage() {
   const isBlacklisted = !!profile?.isBlacklisted;
   const blacklistReason = profile?.blacklistReason;
 
-  // Filter completed/past applications (REJECTED, WITHDRAWN, HIRED, or job is CLOSED, or if candidate is blacklisted)
+  // Filter completed/past applications (excluding HIRED candidates still in ongoing Training/Induction/PKWT onboarding)
   const allApplications = profile?.applications || [];
   const pastApplications = allApplications.filter((app: any) => {
+    if (isBlacklisted) return true;
+    const isHiredOnboarding =
+      app.status === "HIRED" &&
+      Boolean(app.currentStageId) &&
+      app.currentStageId !== "Hired";
+    if (isHiredOnboarding) return false;
     return (
       app.status === "REJECTED" ||
       app.status === "WITHDRAWN" ||
       (app.status === "HIRED" && (!app.currentStageId || app.currentStageId === "Hired")) ||
-      app.job?.status === "CLOSED" ||
-      isBlacklisted
+      app.job?.status === "CLOSED"
     );
   });
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
       <div>
-        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">History Application</h2>
+        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Riwayat Lamaran</h2>
         <p className="text-sm text-on-surface-variant mt-1">
           Daftar riwayat proses lamaran pekerjaan yang telah selesai, ditutup, atau dinyatakan tidak lolos seleksi.
         </p>
@@ -190,7 +195,7 @@ export default async function CandidateHistoryApplicationPage() {
                       </p>
                     </div>
                     <div className="bg-white p-3 rounded-xl border border-table-border/60">
-                      <p className="text-[10px] text-on-surface-variant font-bold uppercase tracking-wider mb-1">Tanggal Apply</p>
+                      <p className="text-[10px] text-on-surface-variant font-bold uppercase tracking-wider mb-1">Tanggal Melamar</p>
                       <p className="font-bold text-black text-sm truncate">
                         {new Date(app.applicationDate).toLocaleDateString("id-ID", { day: 'numeric', month: 'short', year: 'numeric' })}
                       </p>
@@ -213,11 +218,15 @@ export default async function CandidateHistoryApplicationPage() {
 
                   {isHired ? (
                     <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-900 leading-relaxed font-medium">
-                      Selamat! Anda telah resmi diterima (*Hired*) pada lowongan pekerjaan ini. Tim HR akan menghubungi Anda untuk proses *onboarding* dan penandatanganan dokumen perjanjian kerja.
+                      Selamat! Anda telah resmi diterima (<em>Hired</em>) pada lowongan pekerjaan ini. Tim HR akan menghubungi Anda untuk proses <em>onboarding</em> dan penandatanganan dokumen perjanjian kerja.
                     </div>
                   ) : isBlacklisted ? (
                     <div className="bg-red-50/70 border border-red-200 rounded-xl p-4 text-sm text-red-900 leading-relaxed font-medium">
                       {blacklistReason || "Profil Anda telah dimasukkan ke dalam daftar blacklist perekrutan."}
+                    </div>
+                  ) : isWithdrawn ? (
+                    <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 text-sm text-indigo-900 leading-relaxed font-medium">
+                      {rejectionReason}
                     </div>
                   ) : isRejected ? (
                     <div className="bg-surface-container-lowest border border-outline-variant/60 rounded-xl p-4 text-sm text-black leading-relaxed font-medium">

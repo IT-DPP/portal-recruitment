@@ -13,13 +13,14 @@ function mapAuthErrorMessage(errorCode: string | null): string {
     case "OAuthSignin":
     case "OAuthCallback":
     case "Configuration":
-      return "Login Google gagal: Pastikan GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET sudah diisi di .env dan Redirect URI sudah terdaftar.";
+      return "Login dengan Google sedang tidak tersedia saat ini. Silakan coba lagi atau masuk dengan email & kata sandi.";
     case "Callback":
     case "OAuthCreateAccount":
-      return "Gagal menyimpan sesi ke database. Pastikan koneksi DATABASE_URL PostgreSQL sudah aktif.";
+      return "Gagal membuat sesi login. Silakan coba beberapa saat lagi.";
     case "AccessDenied":
       return "Akses ditolak untuk akun ini.";
     case "CredentialsSignin":
+    case "Invalid credentials":
       return "Email atau kata sandi tidak sesuai.";
     default:
       return errorCode;
@@ -34,6 +35,7 @@ function LoginFormContent() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
@@ -49,7 +51,11 @@ function LoginFormContent() {
       if (userRole === "ADMIN" || userRole === "RECRUITER") {
         router.push("/dashboard");
       } else {
-        sessionStorage.setItem("showPrivacyModal", "true");
+        try {
+          sessionStorage.setItem("showPrivacyModal", "true");
+        } catch {
+          // ignore storage restriction
+        }
         router.push("/candidate/jobs");
       }
     }
@@ -78,7 +84,11 @@ function LoginFormContent() {
         if (role === "ADMIN" || role === "RECRUITER") {
           router.push("/dashboard");
         } else {
-          sessionStorage.setItem("showPrivacyModal", "true");
+          try {
+            sessionStorage.setItem("showPrivacyModal", "true");
+          } catch {
+            // ignore storage restriction
+          }
           router.push("/candidate/jobs");
         }
       }
@@ -90,7 +100,13 @@ function LoginFormContent() {
 
   const handleGoogleLogin = async () => {
     setErrorMsg("");
-    await signIn("google", { callbackUrl: "/login" });
+    setIsGoogleLoading(true);
+    try {
+      await signIn("google", { callbackUrl: "/login" });
+    } catch {
+      setErrorMsg("Gagal memulai proses login dengan Google.");
+      setIsGoogleLoading(false);
+    }
   };
 
   return (
@@ -158,7 +174,8 @@ function LoginFormContent() {
         <button
           type="button"
           onClick={handleGoogleLogin}
-          className="w-full flex items-center justify-center gap-3 bg-white border border-slate-300 rounded-xl py-2.5 px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 mb-5 transition-colors shadow-2xs"
+          disabled={isGoogleLoading || isAuthenticating}
+          className="w-full flex items-center justify-center gap-3 bg-white border border-slate-300 rounded-xl py-2.5 px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 mb-5 transition-colors shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <svg className="w-4 h-4" viewBox="0 0 24 24">
             <path

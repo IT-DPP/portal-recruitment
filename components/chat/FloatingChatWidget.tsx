@@ -31,6 +31,13 @@ import {
   formatFileSize,
   validateChatAttachmentMetadata,
 } from "@/lib/chat-attachments";
+import {
+  createChatSyncSourceId,
+  emitChatMessageSent,
+  emitChatThreadsSynced,
+  mergeChatMessages,
+  subscribeChatSync,
+} from "@/lib/chat-sync";
 import ChatAttachmentCard from "@/components/chat/ChatAttachmentCard";
 import TopRightToastStack, {
   type PopupNotification,
@@ -155,6 +162,7 @@ export default function FloatingChatWidget({ mode }: FloatingChatWidgetProps) {
   });
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const syncSourceIdRef = useRef<string>(createChatSyncSourceId(`floating-${mode}`));
   const selectedAppIdRef = useRef<string | null>(null);
   const isOpenRef = useRef<boolean>(false);
   const activeSnapshotKeyRef = useRef<string | null>(null);
@@ -401,6 +409,13 @@ export default function FloatingChatWidget({ mode }: FloatingChatWidgetProps) {
       }
 
       setThreads(data);
+      emitChatThreadsSynced(
+        data.map((t) => ({
+          applicationId: t.applicationId,
+          messages: t.messages,
+        })),
+        syncSourceIdRef.current
+      );
       const activeId = selectedAppIdRef.current;
       if (isOpenRef.current && activeId) {
         const active = data.find((t) => t.applicationId === activeId);
@@ -489,6 +504,55 @@ export default function FloatingChatWidget({ mode }: FloatingChatWidgetProps) {
       document.removeEventListener("visibilitychange", triggerFocusPoll);
     };
   }, [fetchThreadsAsync]);
+
+  // Listen for instant message sends from Room Chat / ApplicationMessageFeed or other browser tabs
+  useEffect(() => {
+    return subscribeChatSync((event) => {
+      if (event.type !== "message_sent") return;
+      const incoming = event.message;
+      const incomingId = incoming.id || `sync-${Date.now()}`;
+      knownMsgIdsRef.current.add(incomingId);
+      if (activeSnapshotKeyRef.current) {
+        saveCurrentSnapshot(activeSnapshotKeyRef.current);
+      }
+
+      const normalizedMsg = {
+        id: incomingId,
+        sender: incoming.sender || (mode === "staff" ? "RECRUITER" : "CANDIDATE"),
+        senderName: incoming.senderName,
+        stage: incoming.stage,
+        text: incoming.text || "",
+        date: incoming.date || new Date().toISOString(),
+        attachment: incoming.attachment,
+      };
+
+      const isSelfSent =
+        mode === "staff"
+          ? normalizedMsg.sender !== "CANDIDATE"
+          : normalizedMsg.sender === "CANDIDATE";
+
+      setThreads((prev) =>
+        prev.map((t) => {
+          if (t.applicationId !== event.applicationId) return t;
+          const nextMessages = mergeChatMessages(t.messages, [normalizedMsg]);
+          if (nextMessages === t.messages) return t;
+          if (isSelfSent || (isOpenRef.current && selectedAppIdRef.current === t.applicationId)) {
+            markThreadSeen(t.applicationId, nextMessages.length);
+          }
+          const latest = nextMessages[nextMessages.length - 1];
+          return {
+            ...t,
+            messages: nextMessages,
+            lastMessageText:
+              latest?.text?.trim() ||
+              (latest?.attachment ? `📎 ${latest.attachment.name}` : t.lastMessageText),
+            lastMessageSender: latest?.sender || t.lastMessageSender,
+            lastMessageAt: latest?.date || t.lastMessageAt,
+          };
+        })
+      );
+    }, syncSourceIdRef.current);
+  }, [mode, markThreadSeen, saveCurrentSnapshot]);
 
   const selectedThread = useMemo(
     () => threads.find((t) => t.applicationId === selectedAppId) || null,
@@ -629,7 +693,7 @@ export default function FloatingChatWidget({ mode }: FloatingChatWidgetProps) {
         setThreads((prev) =>
           prev.map((t) => {
             if (t.applicationId !== selectedThread.applicationId) return t;
-            const nextMessages = [...t.messages, sentMsg];
+            const nextMessages = mergeChatMessages(t.messages, [sentMsg]);
             return {
               ...t,
               messages: nextMessages,
@@ -640,6 +704,11 @@ export default function FloatingChatWidget({ mode }: FloatingChatWidgetProps) {
               lastMessageAt: sentMsg.date,
             };
           })
+        );
+        emitChatMessageSent(
+          selectedThread.applicationId,
+          sentMsg,
+          syncSourceIdRef.current
         );
       } else {
         setErrorMsg(res.error || "Gagal mengirim pesan.");
@@ -737,24 +806,36 @@ export default function FloatingChatWidget({ mode }: FloatingChatWidgetProps) {
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              {selectedThread && (
-                <Link
-                  href={
-                    mode === "staff"
-                      ? `/dashboard/job-openings/${encodeURIComponent(selectedThread.jobId)}/verify/${encodeURIComponent(selectedThread.candidateProfileId)}`
-                      : "/candidate/history"
-                  }
-                  onClick={() => setIsOpen(false)}
-                  title={
-                    mode === "staff"
-                      ? "Buka halaman Review Kandidat"
-                      : "Buka halaman My Applications"
-                  }
-                  className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </Link>
-              )}
+              {selectedThread && (() => {
+                const isPastCandidateThread =
+                  selectedThread.status === "REJECTED" ||
+                  selectedThread.status === "WITHDRAWN" ||
+                  (selectedThread.status === "HIRED" &&
+                    (!selectedThread.currentStageId ||
+                      selectedThread.currentStageId === "Hired"));
+                const targetHref =
+                  mode === "staff"
+                    ? `/dashboard/job-openings/${encodeURIComponent(selectedThread.jobId)}/verify/${encodeURIComponent(selectedThread.candidateProfileId)}`
+                    : isPastCandidateThread
+                      ? "/candidate/past-applications"
+                      : "/candidate/history";
+                const targetTitle =
+                  mode === "staff"
+                    ? "Buka halaman Review Kandidat"
+                    : isPastCandidateThread
+                      ? "Buka halaman Riwayat Lamaran"
+                      : "Buka halaman My Applications";
+                return (
+                  <Link
+                    href={targetHref}
+                    onClick={() => setIsOpen(false)}
+                    title={targetTitle}
+                    className="p-1.5 rounded-lg hover:bg-white/15 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                );
+              })()}
               <button
                 type="button"
                 onClick={handleManualRefresh}

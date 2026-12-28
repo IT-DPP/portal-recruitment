@@ -40,27 +40,24 @@ export default function DepartmentMaster() {
   const handleSave = async () => {
     if (!formData.name.trim()) return;
     setIsSaving(true);
-    
-    if (isEditing) {
-      const res = await updateDepartment(isEditing, { name: formData.name.trim() });
+    try {
+      const res = isEditing
+        ? await updateDepartment(isEditing, { name: formData.name.trim() })
+        : await createDepartment({ name: formData.name.trim() });
+
       if (res.success) {
         await loadData();
+        setIsEditing(null);
+        setFormData({ name: '' });
+        setIsModalOpen(false);
       } else {
-        alert(res.error || "Gagal mengupdate departemen");
+        await modal.alert("Error", res.error || (isEditing ? "Gagal mengupdate departemen" : "Gagal menambah departemen"));
       }
-    } else {
-      const res = await createDepartment({ name: formData.name.trim() });
-      if (res.success) {
-        await loadData();
-      } else {
-        alert(res.error || "Gagal menambah departemen");
-      }
+    } catch {
+      await modal.alert("Error", "Terjadi kesalahan saat menyimpan departemen.");
+    } finally {
+      setIsSaving(false);
     }
-    
-    setIsSaving(false);
-    setIsEditing(null);
-    setFormData({ name: '' });
-    setIsModalOpen(false);
   };
 
   const handleDelete = async (id: string) => {

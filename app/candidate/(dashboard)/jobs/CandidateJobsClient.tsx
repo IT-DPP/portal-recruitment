@@ -95,12 +95,15 @@ export default function CandidateJobsClient({
         if (department) params.set("department", department);
         else params.delete("department");
 
-        router.push(`${pathname}?${params.toString()}`, { scroll: false });
+        const queryStr = params.toString();
+        router.push(queryStr ? `${pathname}?${queryStr}` : pathname, { scroll: false });
       }
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [search, province, department, pathname, router, searchParams]);
+    // Intentionally omit `searchParams` so browser Back/Forward isn't overwritten by stale local state
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, province, department, pathname, router]);
 
   const confirmApply = async () => {
     if (!selectedJob) return;
@@ -169,19 +172,26 @@ export default function CandidateJobsClient({
     }
 
     setIsApplying(true);
-    const res = await applyToJob(selectedJob.id);
-    setIsApplying(false);
+    try {
+      const res = await applyToJob(selectedJob.id);
 
-    if (res.success) {
-      window.alert(
-        "Berhasil melamar lowongan ini! Anda dapat mengecek status di halaman My Applications.",
-      );
-      setSelectedJob(null);
-      router.refresh();
-    } else {
+      if (res.success) {
+        window.alert(
+          "Berhasil melamar lowongan ini! Anda dapat mengecek status di halaman My Applications.",
+        );
+        setSelectedJob(null);
+        router.refresh();
+      } else {
+        setErrorModalMessage(
+          res.error || "Gagal mengirim lamaran. Silakan coba lagi.",
+        );
+      }
+    } catch {
       setErrorModalMessage(
-        res.error || "Gagal mengirim lamaran. Silakan coba lagi.",
+        "Terjadi kesalahan koneksi saat mengirim lamaran. Silakan coba lagi.",
       );
+    } finally {
+      setIsApplying(false);
     }
   };
 
@@ -503,6 +513,17 @@ export default function CandidateJobsClient({
                         ? "Dokumen sertifikat kompetensi Anda sudah terunggah di profil. Anda siap melamar posisi ini."
                         : "Posisi ini mensyaratkan Sertifikat Kompetensi BNSP resmi. Dokumen sertifikat Anda belum terunggah di menu My Profile. Anda wajib melengkapinya sebelum melamar."}
                     </p>
+                  </div>
+                </div>
+              )}
+
+              {selectedJob.deskripsi && (
+                <div>
+                  <h4 className="font-bold text-base text-slate-900 mb-2.5">
+                    Deskripsi Pekerjaan
+                  </h4>
+                  <div className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
+                    {selectedJob.deskripsi}
                   </div>
                 </div>
               )}
