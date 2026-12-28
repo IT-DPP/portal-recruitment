@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Production Backup, Transactional Data Reset (Opsi A), & Staff Seeding Script
+# Production Backup, Transactional Data Cleansing (v1 Pilot Launch), & Admin Seed
 # ==============================================================================
 # Urutan eksekusi:
 #   1. Backup full database PostgreSQL (format .dump & .sql.gz) + verifikasi integritas.
 #   2. Hapus HANYA data transaksi & user (Master Data 100% dipertahankan, tanpa CASCADE).
-#   3. Seed 5 akun staff @dpp.co.id:
+#   3. Seed 1 akun Admin (akses penuh recruiter + manajemen user):
 #        - admin@dpp.co.id  (ADMIN)
-#        - deo@dpp.co.id    (RECRUITER)
-#        - indra@dpp.co.id  (RECRUITER)
-#        - nisa@dpp.co.id   (RECRUITER)
-#        - hilmi@dpp.co.id  (RECRUITER)
-#   4. Verifikasi akhir jumlah data Master, Transaksi, dan User.
+#   4. Pastikan 10 MasterPipelineStage wajib tersedia & verifikasi akhir jumlah data.
 #
 # Pemakaian di VM Production:
 #   chmod +x scripts/prod-backup-and-reset.sh
@@ -156,10 +152,10 @@ if [ "$AUTO_YES" = false ]; then
   fi
 fi
 
-# ── Siapkan password awal untuk 5 akun staff @dpp.co.id ──────────────────────
+# ── Siapkan password awal untuk 1 akun Admin (admin@dpp.co.id) ───────────────
 if [ -z "${SEED_DEFAULT_PASSWORD:-}" ]; then
   echo ""
-  read -rs -p "Masukkan password awal untuk 5 akun @dpp.co.id (min 8 karakter): " PASS1
+  read -rs -p "Masukkan password awal untuk admin@dpp.co.id (min 8 karakter): " PASS1
   echo ""
   if [ "${#PASS1}" -lt 8 ]; then
     echo "[ERROR] Password minimal 8 karakter. Proses dibatalkan (belum ada data dihapus)."
@@ -203,50 +199,58 @@ SQL
 
 echo "  ✔ Data transaksi & user berhasil dibersihkan."
 
-# ── STEP 3: SEED 5 AKUN STAFF PRODUCTION (@dpp.co.id) ────────────────────────
+# ── STEP 3: SEED 1 AKUN ADMIN V1 PILOT LAUNCH (admin@dpp.co.id) ──────────────
 echo ""
-echo "[3/4] Seeding 5 akun staff production (admin, deo, indra, nisa, hilmi @dpp.co.id)..."
+echo "[3/4] Seeding 1 akun Admin v1 pilot launch (admin@dpp.co.id)..."
 
-if docker exec "$APP_CONTAINER" test -f /app/prisma/dist/prisma/seed-prod-users.js; then
-  docker exec \
-    -e SEED_DEFAULT_PASSWORD="$SEED_DEFAULT_PASSWORD" \
-    "$APP_CONTAINER" \
-    node /app/prisma/dist/prisma/seed-prod-users.js
-else
-  # Fallback jika image container belum di-rebuild dengan seed-prod-users.js
-  docker exec \
-    -e SEED_DEFAULT_PASSWORD="$SEED_DEFAULT_PASSWORD" \
-    "$APP_CONTAINER" \
-    node -e '
-      const { PrismaClient } = require("@prisma/client");
-      const bcrypt = require("bcryptjs");
-      const prisma = new PrismaClient();
-      const users = [
-        { email: "admin@dpp.co.id", name: "Super Admin", role: "ADMIN" },
-        { email: "deo@dpp.co.id", name: "Deo", role: "RECRUITER" },
-        { email: "indra@dpp.co.id", name: "Indra", role: "RECRUITER" },
-        { email: "nisa@dpp.co.id", name: "Nisa", role: "RECRUITER" },
-        { email: "hilmi@dpp.co.id", name: "Hilmi", role: "RECRUITER" },
-      ];
-      (async () => {
-        const hash = await bcrypt.hash(process.env.SEED_DEFAULT_PASSWORD, 10);
-        for (const u of users) {
-          const created = await prisma.user.upsert({
-            where: { email: u.email },
-            update: { name: u.name, role: u.role, password: hash },
-            create: { email: u.email, name: u.name, role: u.role, password: hash },
-            select: { id: true, email: true, name: true, role: true },
-          });
-          console.log(`  ✔ ${created.role.padEnd(9)} | ${created.email.padEnd(18)} | ${created.name} (id: ${created.id})`);
-        }
-        await prisma.$disconnect();
-      })().catch(async (err) => {
-        console.error(err);
-        await prisma.$disconnect();
-        process.exit(1);
+# Jalankan inline agar selalu konsisten 1 akun admin@dpp.co.id meskipun container belum di-rebuild
+docker exec \
+  -e SEED_DEFAULT_PASSWORD="$SEED_DEFAULT_PASSWORD" \
+  "$APP_CONTAINER" \
+  node -e '
+    const { PrismaClient } = require("@prisma/client");
+    const bcrypt = require("bcryptjs");
+    const prisma = new PrismaClient();
+    const adminUser = {
+      email: "admin@dpp.co.id",
+      name: "Super Admin",
+      role: "ADMIN",
+    };
+    const requiredStages = [
+      { id: "stage_1", name: "CV Screening", orderIndex: 1, slaDays: 3 },
+      { id: "stage_2", name: "Interview HR", orderIndex: 2, slaDays: 5 },
+      { id: "stage_3", name: "Psikotes", orderIndex: 3, slaDays: 7 },
+      { id: "stage_4", name: "Technical Test", orderIndex: 4, slaDays: 5 },
+      { id: "stage_5", name: "Interview User", orderIndex: 5, slaDays: 5 },
+      { id: "stage_6", name: "Offering", orderIndex: 6, slaDays: 3 },
+      { id: "stage_7", name: "MCU", orderIndex: 7, slaDays: 5 },
+      { id: "stage_8", name: "Training", orderIndex: 8, slaDays: 30, reminderDays: 3 },
+      { id: "stage_9", name: "Induction", orderIndex: 9, slaDays: 3, reminderDays: 1 },
+      { id: "stage_10", name: "PKWT", orderIndex: 10, slaDays: 1, reminderDays: 1 },
+    ];
+    (async () => {
+      const hash = await bcrypt.hash(process.env.SEED_DEFAULT_PASSWORD, 10);
+      const created = await prisma.user.upsert({
+        where: { email: adminUser.email },
+        update: { name: adminUser.name, role: adminUser.role, password: hash },
+        create: { email: adminUser.email, name: adminUser.name, role: adminUser.role, password: hash },
+        select: { id: true, email: true, name: true, role: true },
       });
-    '
-fi
+      console.log(`  ✔ ${created.role.padEnd(9)} | ${created.email.padEnd(18)} | ${created.name} (id: ${created.id})`);
+      for (const st of requiredStages) {
+        await prisma.masterPipelineStage.upsert({
+          where: { id: st.id },
+          update: {},
+          create: st,
+        });
+      }
+      await prisma.$disconnect();
+    })().catch(async (err) => {
+      console.error(err);
+      await prisma.$disconnect();
+      process.exit(1);
+    });
+  '
 
 # ── STEP 4: VERIFIKASI AKHIR ─────────────────────────────────────────────────
 echo ""
@@ -272,5 +276,5 @@ echo "=================================================================="
 echo "  SELESAI! Backup aman tersimpan di:"
 echo "  - ${DUMP_FILE}"
 echo "  - ${SQL_GZ_FILE}"
-echo "  Akun aktif: admin, deo, indra, nisa, hilmi (@dpp.co.id)"
+echo "  Akun aktif: admin@dpp.co.id (ADMIN)"
 echo "=================================================================="
