@@ -2391,53 +2391,44 @@ export default function AdvancedDocumentVerificationPage({
         previewSrc?.match(/\.(jpeg|jpg|gif|png)/i) != null;
 
       return (
-        <div className="mt-4 border border-table-border rounded-xl bg-surface-container-lowest overflow-hidden h-[500px] flex flex-col relative">
-          <div className="absolute top-4 left-4 z-10 bg-primary text-white text-[10px] font-bold px-3 py-1 rounded-lg shadow-sm flex items-center gap-2">
-            <span>Berkas Stage: {fileName}</span>
-            <button
-              onClick={() => setCustomPreviewFile(null)}
-              className="ml-2 hover:bg-white/20 rounded px-1 font-bold text-white"
-              title="Kembali ke profil kandidat"
-            >
-              ×
-            </button>
-          </div>
-          <div className="absolute top-4 right-4 flex gap-2 z-10 bg-white/80 p-1.5 rounded-lg backdrop-blur-sm border border-outline-variant/30 shadow-sm">
-            {previewSrc && (
-              <a
-                href={previewSrc}
-                download={fileName}
-                target="_blank"
-                rel="noreferrer"
-                className="p-1.5 hover:bg-surface-container-low rounded inline-block"
-                title="Download"
+        <div className="mt-4 border border-table-border rounded-xl bg-surface-container-lowest overflow-hidden h-[540px] flex flex-col">
+          <div className="px-3 py-2 bg-white border-b border-table-border flex items-center justify-between gap-2 shrink-0">
+            <div className="bg-primary text-white text-[11px] font-bold px-2.5 py-1 rounded-lg shadow-2xs flex items-center gap-2 min-w-0">
+              <span className="truncate">Berkas Stage: {fileName}</span>
+              <button
+                type="button"
+                onClick={() => setCustomPreviewFile(null)}
+                className="hover:bg-white/20 rounded px-1 font-bold text-white cursor-pointer shrink-0"
+                title="Kembali ke profil kandidat"
               >
-                <Download className="w-4 h-4 text-black" />
-              </a>
-            )}
+                ×
+              </button>
+            </div>
           </div>
 
-          {isPdf && previewSrc ? (
-            <iframe
-              src={previewSrc}
-              className="w-full h-full border-none bg-white pt-10"
-              title={fileName}
-            />
-          ) : isImage && previewSrc ? (
-            <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-4 pt-10">
-              <img
+          <div className="flex-1 min-h-0 flex flex-col">
+            {isPdf && previewSrc ? (
+              <iframe
                 src={previewSrc}
-                alt={fileName}
-                className="max-w-full max-h-full object-contain shadow-sm border border-outline-variant/30 rounded"
+                className="w-full h-full border-none bg-white"
+                title={fileName}
               />
-            </div>
-          ) : (
-            <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-4">
-              <p className="text-sm text-on-surface-variant font-medium">
-                Format file tidak didukung untuk pratinjau langsung.
-              </p>
-            </div>
-          )}
+            ) : isImage && previewSrc ? (
+              <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-4">
+                <img
+                  src={previewSrc}
+                  alt={fileName}
+                  className="max-w-full max-h-full object-contain shadow-sm border border-outline-variant/30 rounded"
+                />
+              </div>
+            ) : (
+              <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-4">
+                <p className="text-sm text-on-surface-variant font-medium">
+                  Format file tidak didukung untuk pratinjau langsung.
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       );
     }
@@ -2519,68 +2510,37 @@ export default function AdvancedDocumentVerificationPage({
       previewSrc.match(/\.(jpeg|jpg|gif|png)/i) != null;
 
     return (
-      <div className="mt-4 border border-table-border rounded-xl bg-surface-container-lowest overflow-hidden h-[500px] flex flex-col relative">
-        <div className="absolute top-4 right-4 flex gap-2 z-10 bg-white/80 p-1.5 rounded-lg backdrop-blur-sm border border-outline-variant/30 shadow-sm">
-          <a
-            href={previewSrc}
-            target="_blank"
-            rel="noreferrer"
-            title="Buka ukuran penuh di tab baru"
-            className="p-1.5 hover:bg-surface-container-low rounded inline-block"
-          >
-            <Search className="w-4 h-4 text-black" />
-          </a>
-          <a
-            href={
-              previewSrc.startsWith("/api/file?") && !previewSrc.includes("download=")
-                ? `${previewSrc}&download=1`
-                : previewSrc
-            }
-            download={fileName}
-            target="_blank"
-            rel="noreferrer"
-            title="Unduh dokumen"
-            className="p-1.5 hover:bg-surface-container-low rounded inline-block"
-          >
-            <Download className="w-4 h-4 text-black" />
-          </a>
-          <button
-            type="button"
-            title="Cetak dokumen"
-            onClick={() => {
-              const win = window.open(previewSrc, "_blank", "noopener,noreferrer");
-              if (win) {
-                win.addEventListener("load", () => win.print());
-              }
-            }}
-            className="p-1.5 hover:bg-surface-container-low rounded cursor-pointer"
-          >
-            <Printer className="w-4 h-4 text-black" />
-          </button>
+      <div className="mt-4 border border-table-border rounded-xl bg-surface-container-lowest overflow-hidden h-[540px] flex flex-col">
+        <div className="px-3 py-2 bg-white border-b border-table-border flex items-center justify-between gap-2 shrink-0">
+          <span className="text-xs font-bold text-slate-700 truncate">
+            Dokumen Profil: {fileName}
+          </span>
         </div>
 
-        {isPdf ? (
-          <iframe
-            src={previewSrc}
-            className="w-full h-full border-none bg-white"
-            title={fileName}
-          />
-        ) : isImage ? (
-          <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-4">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+        <div className="flex-1 min-h-0 flex flex-col">
+          {isPdf ? (
+            <iframe
               src={previewSrc}
-              alt={fileName}
-              className="max-w-full max-h-full object-contain shadow-sm border border-outline-variant/30 rounded"
+              className="w-full h-full border-none bg-white"
+              title={fileName}
             />
-          </div>
-        ) : (
-          <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-4">
-            <p className="text-sm text-on-surface-variant font-medium">
-              Format file tidak didukung untuk preview langsung.
-            </p>
-          </div>
-        )}
+          ) : isImage ? (
+            <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewSrc}
+                alt={fileName}
+                className="max-w-full max-h-full object-contain shadow-sm border border-outline-variant/30 rounded"
+              />
+            </div>
+          ) : (
+            <div className="w-full h-full flex items-center justify-center bg-surface-container-lowest p-4">
+              <p className="text-sm text-on-surface-variant font-medium">
+                Format file tidak didukung untuk preview langsung.
+              </p>
+            </div>
+          )}
+        </div>
       </div>
     );
   };
