@@ -51,7 +51,7 @@ if [ -f ".env" ]; then
   done < ".env"
 fi
 
-PROJECT_NAME="${COMPOSE_PROJECT_NAME:-recruitment_portal}"
+PROJECT_NAME="${COMPOSE_PROJECT_NAME:-recruitment-portal}"
 DB_CONTAINER="${DB_CONTAINER:-${PROJECT_NAME}_db}"
 APP_CONTAINER="${APP_CONTAINER:-${PROJECT_NAME}_app}"
 PG_USER="${POSTGRES_USER:-postgres}"
@@ -256,7 +256,7 @@ docker exec \
 echo ""
 echo "[4/4] Verifikasi hasil akhir di database production:"
 docker exec "$DB_CONTAINER" psql -U "$PG_USER" -d "$PG_DB" -c '
-  SELECT role, email, name, "createdAt" FROM "User" ORDER BY role ASC, email ASC;
+  SELECT id, role, email, name FROM "User" ORDER BY role ASC, email ASC;
 '
 docker exec "$DB_CONTAINER" psql -U "$PG_USER" -d "$PG_DB" -c '
   SELECT '\''[CLEARED] JobOpening'\'' AS tabel, COUNT(*) FROM "JobOpening"
