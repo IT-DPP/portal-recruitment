@@ -765,7 +765,7 @@ export async function markJobTimelineOverdue(
     await prisma.$transaction([
       prisma.jobTimeline.update({
         where: { id: timeline.id },
-        data: { status: "Overdue" },
+        data: { status: "Overdue", overdueNotes: cleanedNote },
       }),
       prisma.jobOpening.update({
         where: { id: jobId },

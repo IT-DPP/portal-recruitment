@@ -364,7 +364,9 @@ export default function PipelineBoard({
                   }
                   const hasNote =
                     (appStageData.stageNotes && appStageData.stageNotes[app.currentStageId]) ||
-                    (app.stageNotes && app.stageNotes[app.currentStageId]);
+                    (app.stageNotes && app.stageNotes[app.currentStageId]) ||
+                    stage.overdueNotes ||
+                    "";
                   const isOfferingStage = app.currentStageId === "stage_6";
                   const offeringResponseStatus = appStageData.offeringLetter?.candidateResponse?.status;
                   const isOfferingLocked = isOfferingStage && offeringResponseStatus !== "ACCEPTED";

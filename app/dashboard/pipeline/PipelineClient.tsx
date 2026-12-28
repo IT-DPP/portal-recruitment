@@ -478,10 +478,16 @@ export default function PipelineClient({
                       parsedStageData = {};
                     }
                   }
+                  const appJob = jobs.find((j) => j.id === app.jobId);
+                  const appStageTimeline = appJob?.timeline?.find(
+                    (t: any) => t.stageId === app.currentStageId
+                  );
                   const hasNote =
                     (parsedStageData.stageNotes &&
                       parsedStageData.stageNotes[app.currentStageId]) ||
-                    (app.stageNotes && app.stageNotes[app.currentStageId]);
+                    (app.stageNotes && app.stageNotes[app.currentStageId]) ||
+                    appStageTimeline?.overdueNotes ||
+                    "";
 
                   return (
                     <div
