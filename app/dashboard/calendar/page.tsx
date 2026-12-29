@@ -154,13 +154,13 @@ export default function CalendarPage() {
         setCandidates(loadedCands);
         setCustomers(loadedCustomers);
 
-        // Smart initial date: Find the month with the most schedule events
+        // Smart initial date: Find the latest valid schedule date
         const schedules = loadedApps
           .filter((a: Application) => a.currentSchedule && a.currentSchedule.date)
-          .map((a: Application) => new Date(a.currentSchedule!.date));
+          .map((a: Application) => new Date(a.currentSchedule!.date))
+          .filter((d: Date) => !Number.isNaN(d.getTime()));
 
         if (schedules.length > 0) {
-          // Sort descending and pick the latest active schedule date
           schedules.sort((a: Date, b: Date) => b.getTime() - a.getTime());
           setCalendarDate(schedules[0]);
         }
@@ -482,7 +482,9 @@ export default function CalendarPage() {
       if (!cand) return;
       const job = jobs.find((j) => j.id === app.jobId);
 
-      const dateKey = app.currentSchedule.date.split("T")[0];
+      const parsedSchedDate = new Date(app.currentSchedule.date);
+      if (Number.isNaN(parsedSchedDate.getTime())) return;
+      const dateKey = format(parsedSchedDate, "yyyy-MM-dd");
       if (!eventsMap[dateKey]) {
         eventsMap[dateKey] = {
           hr: [],

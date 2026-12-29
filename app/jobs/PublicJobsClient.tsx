@@ -43,12 +43,15 @@ export default function PublicJobsClient({
         if (province) params.set("province", province); else params.delete("province");
         if (department) params.set("department", department); else params.delete("department");
 
-        router.push(`${pathname}?${params.toString()}`, { scroll: false });
+        const queryStr = params.toString();
+        router.push(queryStr ? `${pathname}?${queryStr}` : pathname, { scroll: false });
       }
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [search, province, department, pathname, router, searchParams]);
+    // Intentionally omit `searchParams` so browser Back/Forward isn't overwritten by stale local state
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, province, department, pathname, router]);
 
   return (
     <div className="space-y-8">
@@ -127,11 +130,13 @@ export default function PublicJobsClient({
               <div className="space-y-3 mb-8 flex-1">
                 <div className="flex items-center gap-3 text-sm text-on-surface-variant">
                   <MapPin className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{job.city?.name}, {job.province?.name}</span>
+                  <span className="truncate">
+                    {[job.city?.name, job.province?.name].filter(Boolean).join(", ") || "-"}
+                  </span>
                 </div>
                 <div className="flex items-center gap-3 text-sm text-on-surface-variant">
                   <Calendar className="w-4 h-4 shrink-0" />
-                  <span>Dibuat: {new Date(job.publishedDate || job.createdAt).toLocaleDateString("id-ID")}</span>
+                  <span>Tayang: {new Date(job.publishedDate || job.createdAt).toLocaleDateString("id-ID")}</span>
                 </div>
               </div>
 

@@ -38,27 +38,36 @@ export default function DashboardLayout({
     }
   };
 
-  // Not authenticated — redirect to login
+  // Not authenticated — replace history entry so browser Back doesn't loop
   React.useEffect(() => {
     if (status === 'unauthenticated') {
-      router.push('/login');
+      router.replace('/login');
     }
   }, [status, router]);
 
-  // Still loading session from server
-  if (status === 'loading') {
+  // If browser restores this page from BFCache after logout, force reload to re-verify session
+  React.useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        window.location.reload();
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+
+  // Still loading session or redirecting to login
+  if (status === 'loading' || status === 'unauthenticated' || !session) {
     return (
       <div className="flex h-screen items-center justify-center bg-surface-bright">
         <div className="text-center">
           <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-          <p className="text-sm text-on-surface-variant">Loading...</p>
+          <p className="text-sm text-on-surface-variant">
+            {status === 'unauthenticated' ? 'Mengalihkan ke halaman login...' : 'Loading...'}
+          </p>
         </div>
       </div>
     );
-  }
-
-  if (status === 'unauthenticated' || !session) {
-    return null;
   }
 
   return (

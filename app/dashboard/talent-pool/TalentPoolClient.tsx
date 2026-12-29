@@ -210,6 +210,8 @@ export default function TalentPoolClient({
   const educationSelectOptions = useMemo(
     () => [
       { value: "", label: "Semua Pendidikan" },
+      { value: "SD", label: "SD/Sederajat" },
+      { value: "SMP", label: "SMP/Sederajat" },
       { value: "SMA/SMK", label: "SMA/SMK/Sederajat" },
       { value: "D3", label: "Diploma 3 (D3)" },
       { value: "D4", label: "Diploma 4 (D4)" },

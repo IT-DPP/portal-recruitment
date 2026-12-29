@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -47,6 +47,11 @@ export default function Sidebar({
   const [isSettingsOpen, setIsSettingsOpen] = useState(
     pathname.includes("/settings"),
   );
+
+  // Automatically close mobile drawer on route navigation
+  useEffect(() => {
+    setIsMobileOpen?.(false);
+  }, [pathname, setIsMobileOpen]);
 
   // Track if Dashboard menu is expanded
   const [isDashboardOpen, setIsDashboardOpen] = useState(
@@ -173,7 +178,14 @@ export default function Sidebar({
         {/* Expandable Dashboard Menu */}
         <div className="pb-1">
           <button
-            onClick={() => setIsDashboardOpen(!isDashboardOpen)}
+            onClick={() => {
+              if (isCollapsed) {
+                setIsCollapsed(false);
+                setIsDashboardOpen(true);
+              } else {
+                setIsDashboardOpen(!isDashboardOpen);
+              }
+            }}
             className={`w-full flex items-center justify-between px-6 py-3 transition-colors duration-200 text-left focus:outline-none ${pathname === "/dashboard" ||
                 pathname.includes("/dashboard/executive") ||
                 pathname.includes("/dashboard/geosource") ||
@@ -360,7 +372,14 @@ export default function Sidebar({
         {/* Expandable Settings Menu */}
         <div className="pt-2">
           <button
-            onClick={() => setIsSettingsOpen(!isSettingsOpen)}
+            onClick={() => {
+              if (isCollapsed) {
+                setIsCollapsed(false);
+                setIsSettingsOpen(true);
+              } else {
+                setIsSettingsOpen(!isSettingsOpen);
+              }
+            }}
             className={`w-full flex items-center justify-between px-6 py-3 transition-colors duration-200 text-left focus:outline-none ${pathname.includes("/settings")
                 ? "text-primary font-bold"
                 : "text-on-surface-variant hover:bg-surface-container-low"

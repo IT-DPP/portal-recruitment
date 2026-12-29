@@ -42,15 +42,19 @@ export default function PositionClient({ initialData }: PositionClientProps) {
         setFormData({ name: '', code: '' });
         setIsModalOpen(false);
       } catch (error: any) {
-         console.error(error);
+        console.error(error);
+        await modal.alert("Error", error?.message || "Gagal menyimpan data posisi.");
       }
     });
   };
 
   const handleDelete = async (id: string) => {
-    if(await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini?", true)) {
+    if (await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini?", true)) {
       startTransition(async () => {
-         await deletePosition(id);
+        const res = await deletePosition(id);
+        if (!res.success) {
+          await modal.alert("Gagal Menghapus", res.error || "Data posisi tidak dapat dihapus karena masih digunakan.");
+        }
       });
     }
   };

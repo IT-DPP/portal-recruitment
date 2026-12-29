@@ -42,15 +42,19 @@ export default function CertificationClient({ initialData }: CertificationClient
         setFormData({ name: '', code: '' });
         setIsModalOpen(false);
       } catch (error: any) {
-         console.error(error);
+        console.error(error);
+        await modal.alert("Error", error?.message || "Gagal menyimpan data sertifikasi.");
       }
     });
   };
 
   const handleDelete = async (id: string) => {
-    if(await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data sertifikasi ini?", true)) {
+    if (await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data sertifikasi ini?", true)) {
       startTransition(async () => {
-         await deleteCertification(id);
+        const res = await deleteCertification(id);
+        if (!res.success) {
+          await modal.alert("Gagal Menghapus", res.error || "Data sertifikasi tidak dapat dihapus.");
+        }
       });
     }
   };

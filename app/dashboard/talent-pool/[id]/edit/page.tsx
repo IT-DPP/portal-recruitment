@@ -128,10 +128,25 @@ export default function EditTalentPoolPage({
             });
           }
 
+          const parsedBirthDate = c.birthDate ? new Date(c.birthDate) : null;
+          const safeBirthDate =
+            parsedBirthDate && !Number.isNaN(parsedBirthDate.getTime())
+              ? parsedBirthDate.toISOString().split("T")[0]
+              : "";
+          const inferredEducationType = (() => {
+            if (c.educationType) return c.educationType;
+            const edu = (c.latestEducation || "").toUpperCase();
+            if (["D3", "D4", "S1", "S2", "S3"].some((k) => edu.includes(k))) return "Perguruan Tinggi";
+            if (edu.includes("SMA") || edu.includes("SMK")) return "SLTA";
+            if (edu.includes("SMP")) return "SLTP";
+            if (edu === "SD" || edu.includes("SD/")) return "SD";
+            return "";
+          })();
+
           setFormData({
             fullName: c.user?.name || "",
             birthPlace: c.birthPlace || "",
-            birthDate: c.birthDate ? new Date(c.birthDate).toISOString().split("T")[0] : "",
+            birthDate: safeBirthDate,
             gender: c.gender || "",
             religion: c.religion || "",
             maritalStatus: c.maritalStatus || "",
@@ -144,7 +159,7 @@ export default function EditTalentPoolPage({
             currentAddress: c.currentAddress || "",
             province: c.province?.name || "",
             city: c.city?.name || "",
-            educationType: c.educationType || "",
+            educationType: inferredEducationType,
             latestEducation: c.latestEducation || "",
             educationInstitution: c.educationInstitution || "",
             trainingCenterType: c.trainingCenterType || "",
@@ -598,9 +613,19 @@ export default function EditTalentPoolPage({
                   placeholder="Pilih atau ketik Kota/Kabupaten"
                 />
                 <datalist id="edit-city-options">
-                  {cities.map((c) => (
-                    <option key={c.id} value={c.name} />
-                  ))}
+                  {(() => {
+                    const matchedProv = provinces.find(
+                      (p) =>
+                        p.name?.toLowerCase() ===
+                        formData.province?.trim().toLowerCase()
+                    );
+                    const filteredCities = matchedProv
+                      ? cities.filter((c) => c.provinceId === matchedProv.id)
+                      : cities;
+                    return filteredCities.map((c) => (
+                      <option key={c.id} value={c.name} />
+                    ));
+                  })()}
                 </datalist>
               </div>
             </div>

@@ -146,7 +146,11 @@ export default function GeoSourceDashboard() {
         match = false;
       }
       
-      if (activeFilters.blk && cand?.trainingCenter !== activeFilters.blk) {
+      if (
+        activeFilters.blk &&
+        cand?.trainingCenter !== activeFilters.blk &&
+        cand?.educationInstitution !== activeFilters.blk
+      ) {
         match = false;
       }
 
@@ -365,10 +369,10 @@ export default function GeoSourceDashboard() {
   }, [filteredApps, candidates, jobs, sites, blks, activeFilters]);
 
   const stats = [
-    { title: "Total Site Operations", value: metrics.statsData.totalSites, icon: Building2, trend: "Fixed", trendUp: true },
-    { title: "Sourcing Institutions", value: institutionRankingData.length || metrics.statsData.totalBlk, icon: School, trend: "Active", trendUp: true },
-    { title: "Average Pass Rate", value: `${metrics.statsData.passRate}%`, icon: Percent, trend: "+2%", trendUp: true },
-    { title: "Active Candidates", value: metrics.statsData.activeCandidates, icon: Activity, trend: "+12%", trendUp: true },
+    { title: "Total Site Operations", value: metrics.statsData.totalSites, icon: Building2, trend: "Site operasional aktif", trendUp: true, trendLabel: "" },
+    { title: "Sourcing Institutions", value: institutionRankingData.length || metrics.statsData.totalBlk, icon: School, trend: "Institusi sumber terdata", trendUp: true, trendLabel: "" },
+    { title: "Average Pass Rate", value: `${metrics.statsData.passRate}%`, icon: Percent, trend: "Rasio kelulusan kandidat", trendUp: true, trendLabel: "" },
+    { title: "Active Candidates", value: metrics.statsData.activeCandidates, icon: Activity, trend: "Sedang dalam proses seleksi", trendUp: true, trendLabel: "" },
   ];
 
   const allProvinces = Array.from(

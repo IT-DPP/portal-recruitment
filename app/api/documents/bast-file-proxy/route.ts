@@ -1,15 +1,106 @@
 import { NextRequest, NextResponse } from "next/server";
+import fs from "fs";
+import path from "path";
 import prisma from "@/lib/prisma";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
-import { getS3ObjectBuffer } from "@/lib/s3";
+import { getS3ObjectBuffer, isS3Configured } from "@/lib/s3";
 import { decryptField } from "@/lib/crypto";
+
+function extractKeyFromUrl(url?: string | null): string | null {
+  if (!url || !url.includes("/api/file")) return null;
+  try {
+    const parsed = new URL(url, "http://localhost");
+    const key = parsed.searchParams.get("key");
+    return key ? decodeURIComponent(key) : null;
+  } catch {
+    const match = url.match(/[?&]key=([^&]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
+  }
+}
+
+async function resolveStorageBuffer(
+  objectKey?: string | null,
+  fileUrl?: string | null,
+  fallbackMime = "application/pdf"
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  const effectiveKey = objectKey || extractKeyFromUrl(fileUrl);
+
+  // 1. S3 / Cloudflare R2
+  if (effectiveKey && isS3Configured()) {
+    try {
+      const s3Res = await getS3ObjectBuffer(effectiveKey);
+      if (s3Res?.buffer) {
+        return {
+          buffer: s3Res.buffer,
+          contentType: s3Res.contentType || fallbackMime,
+        };
+      }
+    } catch (s3Err) {
+      console.warn(`[BAST Proxy] Gagal ambil S3 buffer untuk ${effectiveKey}:`, s3Err);
+    }
+  }
+
+  // 2. Local disk fallback (public/uploads/<key>)
+  if (effectiveKey && !effectiveKey.includes("..") && !effectiveKey.startsWith("/")) {
+    const uploadsRoot = path.resolve(process.cwd(), "public", "uploads");
+    const localFilePath = path.resolve(uploadsRoot, effectiveKey);
+    if (
+      localFilePath.startsWith(uploadsRoot + path.sep) &&
+      fs.existsSync(localFilePath)
+    ) {
+      try {
+        const buffer = await fs.promises.readFile(localFilePath);
+        return { buffer, contentType: fallbackMime };
+      } catch (fsErr) {
+        console.warn(`[BAST Proxy] Gagal baca file lokal ${localFilePath}:`, fsErr);
+      }
+    }
+  }
+
+  // 3. Base64 data URI
+  if (fileUrl && fileUrl.startsWith("data:")) {
+    const parts = fileUrl.split(",");
+    const mimeMatch = parts[0].match(/:(.*?);/);
+    const mime = mimeMatch ? mimeMatch[1] : fallbackMime;
+    if (parts[1]) {
+      return {
+        buffer: Buffer.from(parts[1], "base64"),
+        contentType: mime,
+      };
+    }
+  }
+
+  // 4. External HTTP(S) URL
+  if (fileUrl && (fileUrl.startsWith("http://") || fileUrl.startsWith("https://"))) {
+    try {
+      const fetchRes = await fetch(fileUrl);
+      if (fetchRes.ok) {
+        const arrayBuffer = await fetchRes.arrayBuffer();
+        const cType = fetchRes.headers.get("content-type") || fallbackMime;
+        return {
+          buffer: Buffer.from(arrayBuffer),
+          contentType: cType,
+        };
+      }
+    } catch (fetchErr) {
+      console.warn(`[BAST Proxy] Gagal fetch URL ${fileUrl}:`, fetchErr);
+    }
+  }
+
+  return null;
+}
 
 export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions);
 
   if (!session || !session.user) {
     return new NextResponse("Unauthorized", { status: 401 });
+  }
+
+  const userRole = (session.user as { role?: string })?.role;
+  if (userRole !== "ADMIN" && userRole !== "RECRUITER") {
+    return new NextResponse("Forbidden", { status: 403 });
   }
 
   const searchParams = request.nextUrl.searchParams;
@@ -26,7 +117,9 @@ export async function GET(request: NextRequest) {
       include: {
         candidateProfile: {
           include: {
-            user: true,
+            user: {
+              select: { id: true, name: true, email: true },
+            },
             documents: true,
           },
         },
@@ -39,7 +132,6 @@ export async function GET(request: NextRequest) {
 
     if (docType === "candidate_cert") {
       const docs = application.candidateProfile?.documents || [];
-      // Find certificate or bnsp document
       const certDoc = docs.find((d) => {
         const t = (d.documentType || "").toLowerCase();
         return t.includes("sertifikat") || t.includes("bnsp");
@@ -52,56 +144,28 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      if (certDoc.objectKey) {
-        const s3Res = await getS3ObjectBuffer(certDoc.objectKey);
-        if (s3Res && s3Res.buffer) {
-          const extension = certDoc.mimeType?.includes("pdf") ? "pdf" : "jpg";
-          const rawName = certDoc.objectKey.split("/").pop() || `sertifikat.${extension}`;
-          return new Response(new Uint8Array(s3Res.buffer), {
-            status: 200,
-            headers: {
-              "Content-Type": s3Res.contentType || certDoc.mimeType || "application/pdf",
-              "Content-Disposition": `attachment; filename="${encodeURIComponent(rawName)}"`,
-              "X-Original-Filename": encodeURIComponent(rawName),
-            },
-          });
-        }
-      }
+      const resolved = await resolveStorageBuffer(
+        certDoc.objectKey,
+        certDoc.fileUrl,
+        certDoc.mimeType || "application/pdf"
+      );
 
-      // Fallback: If certDoc has fileUrl and it's base64 or accessible via fetch
-      if (certDoc.fileUrl) {
-        if (certDoc.fileUrl.startsWith("data:")) {
-          const parts = certDoc.fileUrl.split(",");
-          const mimeMatch = parts[0].match(/:(.*?);/);
-          const mime = mimeMatch ? mimeMatch[1] : "application/pdf";
-          const buffer = Buffer.from(parts[1], "base64");
-          const rawNik = application.candidateProfile?.nik ? decryptField(application.candidateProfile.nik) : appId;
-          const safeNik = (rawNik || appId).replace(/[^a-zA-Z0-9_\-]/g, "_");
-          return new Response(new Uint8Array(buffer), {
-            status: 200,
-            headers: {
-              "Content-Type": mime,
-              "Content-Disposition": `attachment; filename="sertifikat_${safeNik}.pdf"`,
-            },
-          });
-        }
-
-        try {
-          const fetchRes = await fetch(certDoc.fileUrl);
-          if (fetchRes.ok) {
-            const arrayBuffer = await fetchRes.arrayBuffer();
-            const cType = fetchRes.headers.get("content-type") || "application/pdf";
-            return new Response(new Uint8Array(arrayBuffer), {
-              status: 200,
-              headers: {
-                "Content-Type": cType,
-                "Content-Disposition": `attachment; filename="sertifikat.pdf"`,
-              },
-            });
-          }
-        } catch (fetchErr) {
-          console.warn("Error fetching certDoc fileUrl:", fetchErr);
-        }
+      if (resolved) {
+        const rawNik = application.candidateProfile?.nik
+          ? decryptField(application.candidateProfile.nik)
+          : appId;
+        const safeNik = (rawNik || appId).replace(/[^a-zA-Z0-9_\-]/g, "_");
+        const extension = resolved.contentType.includes("pdf") ? "pdf" : "jpg";
+        const rawName =
+          certDoc.objectKey?.split("/").pop() || `sertifikat_${safeNik}.${extension}`;
+        return new Response(new Uint8Array(resolved.buffer), {
+          status: 200,
+          headers: {
+            "Content-Type": resolved.contentType,
+            "Content-Disposition": `attachment; filename="${encodeURIComponent(rawName)}"`,
+            "X-Original-Filename": encodeURIComponent(rawName),
+          },
+        });
       }
 
       return new NextResponse(
@@ -111,13 +175,13 @@ export async function GET(request: NextRequest) {
     }
 
     if (docType === "recruiter_validation") {
-      let stageData: any = {};
+      let stageData: Record<string, any> = {};
       try {
         stageData =
           typeof application.stageData === "string"
             ? JSON.parse(application.stageData)
-            : application.stageData || {};
-      } catch (e) {
+            : (application.stageData as Record<string, any>) || {};
+      } catch {
         stageData = {};
       }
 
@@ -131,72 +195,44 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      // Check base64
-      const fileDataStr = fileObj.base64 || fileObj.fileUrl || "";
-      if (fileDataStr.startsWith("data:")) {
-        const parts = fileDataStr.split(",");
-        const mimeMatch = parts[0].match(/:(.*?);/);
-        const mime = mimeMatch ? mimeMatch[1] : fileObj.type || "application/pdf";
-        const buffer = Buffer.from(parts[1], "base64");
-        const rawNik = application.candidateProfile?.nik ? decryptField(application.candidateProfile.nik) : appId;
-        const safeNik = (rawNik || appId).replace(/[^a-zA-Z0-9_\-]/g, "_");
-        const filename = fileObj.name || `validasi_${safeNik}.pdf`;
+      const fileDataStr =
+        typeof fileObj === "string"
+          ? fileObj
+          : fileObj.base64 || fileObj.fileUrl || fileObj.url || "";
+      const objectKey = typeof fileObj === "object" ? fileObj.objectKey : null;
+      const fallbackMime =
+        (typeof fileObj === "object" ? fileObj.type : null) || "application/pdf";
 
-        return new Response(new Uint8Array(buffer), {
+      const resolved = await resolveStorageBuffer(objectKey, fileDataStr, fallbackMime);
+      if (resolved) {
+        const rawNik = application.candidateProfile?.nik
+          ? decryptField(application.candidateProfile.nik)
+          : appId;
+        const safeNik = (rawNik || appId).replace(/[^a-zA-Z0-9_\-]/g, "_");
+        const filename =
+          (typeof fileObj === "object" ? fileObj.name : null) ||
+          `validasi_${safeNik}.pdf`;
+
+        return new Response(new Uint8Array(resolved.buffer), {
           status: 200,
           headers: {
-            "Content-Type": mime,
+            "Content-Type": resolved.contentType,
             "Content-Disposition": `attachment; filename="${encodeURIComponent(filename)}"`,
             "X-Original-Filename": encodeURIComponent(filename),
           },
         });
       }
 
-      // Check if fileObj has objectKey or fileUrl to S3
-      if (fileObj.objectKey) {
-        const s3Res = await getS3ObjectBuffer(fileObj.objectKey);
-        if (s3Res && s3Res.buffer) {
-          return new Response(new Uint8Array(s3Res.buffer), {
-            status: 200,
-            headers: {
-              "Content-Type": s3Res.contentType || fileObj.type || "application/pdf",
-              "Content-Disposition": `attachment; filename="${encodeURIComponent(fileObj.name || "validasi.pdf")}"`,
-            },
-          });
-        }
-      }
-
-      if (fileDataStr.startsWith("http://") || fileDataStr.startsWith("https://")) {
-        try {
-          const fetchRes = await fetch(fileDataStr);
-          if (fetchRes.ok) {
-            const arrayBuffer = await fetchRes.arrayBuffer();
-            const cType = fetchRes.headers.get("content-type") || fileObj.type || "application/pdf";
-            return new Response(new Uint8Array(arrayBuffer), {
-              status: 200,
-              headers: {
-                "Content-Type": cType,
-                "Content-Disposition": `attachment; filename="${encodeURIComponent(fileObj.name || "validasi.pdf")}"`,
-              },
-            });
-          }
-        } catch (fetchErr) {
-          console.warn("Error fetching recruiter validation fileUrl:", fetchErr);
-        }
-      }
-
       return new NextResponse(
-        JSON.stringify({ error: "File bukti validasi tidak dapat dimuat" }),
+        JSON.stringify({ error: "File bukti validasi tidak dapat diambil dari storage" }),
         { status: 404, headers: { "Content-Type": "application/json" } }
       );
     }
 
-    return new NextResponse("Invalid docType parameter", { status: 400 });
-  } catch (err: any) {
-    console.error("bast-file-proxy error:", err);
-    return new NextResponse(
-      JSON.stringify({ error: "Internal server error: " + (err?.message || String(err)) }),
-      { status: 500, headers: { "Content-Type": "application/json" } }
-    );
+    return new NextResponse("Invalid docType", { status: 400 });
+  } catch (error: unknown) {
+    console.error("BAST File Proxy error:", error);
+    const errMessage = error instanceof Error ? error.message : String(error);
+    return new NextResponse("Internal Server Error: " + errMessage, { status: 500 });
   }
 }

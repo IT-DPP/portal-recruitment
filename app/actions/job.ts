@@ -19,58 +19,12 @@ import {
   buildStageCompletionDateMap,
   evaluateStageSla,
 } from "@/lib/stage-sla";
+import { archiveActiveApplicationsForClosedJob } from "@/lib/application-archive";
 
 const CLOSED_JOB_QUOTA_FULFILLED_REASON =
   "Lowongan telah ditutup karena kebutuhan kandidat (kuota) telah terpenuhi.";
 const CLOSED_JOB_MANUAL_REASON =
   "Lowongan telah ditutup oleh perusahaan.";
-
-/**
- * Mengarsipkan (status -> REJECTED) seluruh lamaran non-hired yang masih ACTIVE
- * ketika lowongan ditutup (baik karena kuota terpenuhi maupun ditutup manual),
- * disertai catatan riwayat penolakan yang sesuai agar otomatis masuk ke Archived Candidates.
- */
-export async function archiveActiveApplicationsForClosedJob(
-  jobId: string,
-  reason: string
-) {
-  const activeApps = await prisma.application.findMany({
-    where: {
-      jobId,
-      status: "ACTIVE",
-      deletedAt: null,
-    },
-    select: { id: true },
-  });
-
-  if (activeApps.length === 0) return 0;
-
-  await prisma.$transaction(
-    activeApps.map((app) =>
-      prisma.application.update({
-        where: { id: app.id },
-        data: {
-          status: "REJECTED",
-          history: {
-            create: {
-              stageName: "Rejected",
-              note: `Reason: ${reason}`,
-            },
-          },
-        },
-      })
-    )
-  );
-
-  revalidatePath("/dashboard/archived-candidates");
-  revalidatePath("/dashboard/pipeline");
-  revalidatePath(`/dashboard/job-openings/${jobId}`);
-  revalidatePath("/candidate/jobs");
-  revalidatePath("/candidate/history");
-  revalidatePath("/candidate/past-applications");
-
-  return activeApps.length;
-}
 
 /**
  * Sinkronisasi headcountFulfilled & headcountOnSite pada sebuah JobOpening,
@@ -734,29 +688,32 @@ export async function updateJobOpening(id: string, data: Partial<JobOpeningInput
       data.jumlahPermintaan = parsedQty;
     }
 
-    let { positionId, departmentId, positionName, departmentName, ...restData } = data;
+    const { positionId: rawPositionId, departmentId: rawDepartmentId, positionName, departmentName, ...restData } = data;
 
-    if (positionId === "0" || !positionId) {
-      positionId = null;
+    const updatePayload: Record<string, any> = {
+      ...restData,
+      ...(restData.allowedEducations !== undefined
+        ? { allowedEducations: normalizeAllowedEducations(restData.allowedEducations) }
+        : {}),
+    };
+
+    if (rawPositionId !== undefined) {
+      updatePayload.positionId = rawPositionId === "0" || !rawPositionId ? null : rawPositionId;
+    }
+    if (rawDepartmentId !== undefined) {
+      updatePayload.departmentId = rawDepartmentId === "0" || !rawDepartmentId ? null : rawDepartmentId;
+    }
+    if (positionName !== undefined) {
+      updatePayload.positionName = positionName;
+    }
+    if (departmentName !== undefined) {
+      updatePayload.departmentName = departmentName;
     }
 
-    if (departmentId === "0" || !departmentId) {
-      departmentId = null;
-    }
-
-    // If DRAFT, allow editing all fields
+    // If DRAFT, allow editing provided fields without wiping omitted relations
     const updatedJob = await prisma.jobOpening.update({
       where: { id },
-      data: {
-        ...restData,
-        ...(restData.allowedEducations !== undefined
-          ? { allowedEducations: normalizeAllowedEducations(restData.allowedEducations) }
-          : {}),
-        positionId,
-        departmentId,
-        positionName,
-        departmentName,
-      },
+      data: updatePayload,
     });
 
     if (restData.requiresSkillTest === false) {
@@ -777,6 +734,66 @@ export async function updateJobOpening(id: string, data: Partial<JobOpeningInput
   } catch (error) {
     console.error("updateJobOpening Error:", error);
     return { success: false, error: "Gagal mengubah data lowongan pekerjaan" };
+  }
+}
+
+export async function markJobTimelineOverdue(
+  jobId: string,
+  timelineOrStageId: string,
+  overdueNote: string
+) {
+  try {
+    const auth = await requireStaffSession();
+    if (!auth.authorized) return { success: false, error: auth.error };
+
+    const cleanedNote = overdueNote.trim();
+    if (!cleanedNote) {
+      return { success: false, error: "Catatan keterlambatan wajib diisi." };
+    }
+
+    const timeline = await prisma.jobTimeline.findFirst({
+      where: {
+        jobId,
+        OR: [{ id: timelineOrStageId }, { stageId: timelineOrStageId }],
+      },
+    });
+
+    if (!timeline) {
+      return { success: false, error: "Tahapan timeline tidak ditemukan." };
+    }
+
+    await prisma.$transaction([
+      prisma.jobTimeline.update({
+        where: { id: timeline.id },
+        data: { status: "Overdue", overdueNotes: cleanedNote },
+      }),
+      prisma.jobOpening.update({
+        where: { id: jobId },
+        data: { status: "OVERDUE" },
+      }),
+    ]);
+
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      actorRole: auth.user.role,
+      action: "JOB_TIMELINE_MARKED_OVERDUE",
+      entityType: "JobOpening",
+      entityId: jobId,
+      metadata: {
+        timelineId: timeline.id,
+        stageId: timeline.stageId,
+        note: cleanedNote,
+      },
+    });
+
+    revalidatePath("/dashboard/job-openings");
+    revalidatePath(`/dashboard/job-openings/${jobId}`);
+    revalidatePath("/dashboard/pipeline");
+    return { success: true };
+  } catch (error) {
+    console.error("markJobTimelineOverdue Error:", error);
+    return { success: false, error: "Gagal menyimpan status overdue ke database." };
   }
 }
 
@@ -1036,6 +1053,8 @@ export async function getPublicJobs(search?: string, provinceId?: string, cityId
         department: true,
         city: true,
         province: true,
+        site: true,
+        customer: true,
       },
       orderBy: { publishedDate: "desc" },
     });
@@ -1054,7 +1073,8 @@ export async function getPublicJobById(idOrSlug: string) {
           { slug: idOrSlug },
           { id: idOrSlug },
         ],
-        status: "ACTIVE"
+        status: "ACTIVE",
+        deletedAt: null,
       },
       include: {
         position: true,
@@ -1319,7 +1339,7 @@ export async function updateApplicationStage(appId: string, targetStageId: strin
 /**
  * Sinkronisasi data stage kandidat ke tabel relasional formal & enkripsi data PDP (Fase 2)
  */
-export async function syncStageDataToRelational(appId: string, stageData: any) {
+async function syncStageDataToRelational(appId: string, stageData: any) {
   if (!stageData || typeof stageData !== "object") return;
   const sd = typeof stageData === "string" ? JSON.parse(stageData) : stageData;
 

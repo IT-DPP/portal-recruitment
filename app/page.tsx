@@ -70,9 +70,7 @@ export default async function Home() {
               {/* Authoritative Solid Headline (No multicolored inline text spans) */}
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-zinc-950 leading-[1.15]">
                 Portal Karir &amp; Rekrutmen Resmi
-              </h1>
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-zinc-950 leading-[1.15]">
-                PT Dian Pandu Pratama
+                <span className="block mt-2">PT Dian Pandu Pratama</span>
               </h1>
 
               {/* Subtitle */}
@@ -81,28 +79,36 @@ export default async function Home() {
               </p>
 
               {/* Interactive Quick Search Box for Job Seekers */}
-              <div className="bg-white p-2 rounded-xl border border-zinc-300 shadow-md flex flex-col sm:flex-row items-center gap-2 max-w-xl">
+              <form
+                action="/jobs"
+                method="GET"
+                className="bg-white p-2 rounded-xl border border-zinc-300 shadow-md flex flex-col sm:flex-row items-center gap-2 max-w-xl"
+              >
                 <div className="flex items-center gap-2.5 px-3 flex-1 w-full">
                   <Search className="w-4 h-4 text-zinc-400 shrink-0" />
-                  <span className="text-xs sm:text-sm font-medium text-zinc-500 truncate">
-                    Cari posisi: Welder, Mekanik, Surveyor, K3...
-                  </span>
+                  <input
+                    type="text"
+                    name="q"
+                    placeholder="Cari posisi: Welder, Mekanik, Surveyor, K3..."
+                    aria-label="Cari posisi pekerjaan"
+                    className="w-full text-xs sm:text-sm font-medium text-zinc-900 placeholder:text-zinc-500 bg-transparent outline-none py-1.5"
+                  />
                 </div>
-                <Link
-                  href="/jobs"
-                  className="w-full sm:w-auto px-5 py-2.5 bg-[#C81E25] hover:bg-[#A8181E] text-white rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-xs shrink-0"
+                <button
+                  type="submit"
+                  className="w-full sm:w-auto px-5 py-2.5 bg-[#C81E25] hover:bg-[#A8181E] text-white rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-xs shrink-0 cursor-pointer"
                 >
                   Cari Lowongan
-                </Link>
-              </div>
+                </button>
+              </form>
 
               {/* Popular Job Keywords */}
               <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 pt-1">
                 <span className="font-semibold text-zinc-800">Posisi Populer:</span>
-                <Link href="/jobs?q=Welder" className="px-2.5 py-1 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-md font-medium transition-colors">Welder 6G/4G</Link>
-                <Link href="/jobs?q=Mekanik" className="px-2.5 py-1 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-md font-medium transition-colors">Mekanik Alat Berat</Link>
+                <Link href="/jobs?q=Welder" className="px-2.5 py-1 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-lg font-medium transition-colors">Welder 6G/4G</Link>
+                <Link href="/jobs?q=Mekanik" className="px-2.5 py-1 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-lg font-medium transition-colors">Mekanik Alat Berat</Link>
                 <Link href="/jobs?q=Surveyor" className="px-2.5 py-1 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-lg font-medium transition-colors">Mine Surveyor</Link>
-                <Link href="/jobs?q=HSE" className="px-2.5 py-1 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-lg font-medium transition-colors">K3 / EHS Officer</Link>
+                <Link href="/jobs?q=HSE" className="px-2.5 py-1 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-lg font-medium transition-colors">HSE / K3 Officer</Link>
               </div>
             </div>
 

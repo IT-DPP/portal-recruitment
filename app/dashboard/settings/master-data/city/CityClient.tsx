@@ -54,15 +54,19 @@ export default function CityClient({ initialData, provinces }: CityClientProps) 
         setFormData({ name: '', provinceId: '' });
         setIsModalOpen(false);
       } catch (error: any) {
-         console.error(error);
+        console.error(error);
+        await modal.alert("Error", error?.message || "Gagal menyimpan data kota.");
       }
     });
   };
 
   const handleDelete = async (id: string) => {
-    if(await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini? Aksi ini berpotensi memutus relasi dengan Site/Kandidat.", true)) {
+    if (await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini? Aksi ini berpotensi memutus relasi dengan Site/Kandidat.", true)) {
       startTransition(async () => {
-         await deleteCity(id);
+        const res = await deleteCity(id);
+        if (!res.success) {
+          await modal.alert("Gagal Menghapus", res.error || "Data tidak dapat dihapus karena masih digunakan.");
+        }
       });
     }
   };

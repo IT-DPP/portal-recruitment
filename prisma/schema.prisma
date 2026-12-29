@@ -296,6 +296,7 @@ model JobTimeline {
   status       String              @default("Pending")
   startDate    DateTime
   deadlineDate DateTime
+  overdueNotes String?
   job          JobOpening          @relation(fields: [jobId], references: [id], onDelete: Cascade)
   stage        MasterPipelineStage @relation(fields: [stageId], references: [id])
 

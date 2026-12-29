@@ -60,6 +60,7 @@ export default function ClinicClient({ initialData, provinces }: ClinicClientPro
         setIsModalOpen(false);
       } catch (error: any) {
         console.error(error);
+        await modal.alert("Error", error?.message || "Gagal menyimpan data klinik.");
       }
     });
   };
@@ -71,7 +72,10 @@ export default function ClinicClient({ initialData, provinces }: ClinicClientPro
       true
     )) {
       startTransition(async () => {
-        await deleteClinic(id);
+        const res = await deleteClinic(id);
+        if (!res.success) {
+          await modal.alert("Gagal Menghapus", res.error || "Data klinik tidak dapat dihapus karena masih digunakan.");
+        }
       });
     }
   };

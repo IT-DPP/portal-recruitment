@@ -51,15 +51,14 @@ export async function uploadBase64File(
     }
 
     const uniqueFilename = `${uuidv4()}${mappedExt}`;
+    const namespace =
+      auth.user.role === "CANDIDATE"
+        ? `candidates/${auth.user.id}/uploads`
+        : `staff-uploads/${auth.user.id}`;
+    const objectKey = `${namespace}/${uniqueFilename}`;
 
     // Primary path (ADR-004): Store directly in Cloudflare R2 / S3 when configured
     if (isS3Configured()) {
-      const namespace =
-        auth.user.role === "CANDIDATE"
-          ? `candidates/${auth.user.id}/uploads`
-          : `staff-uploads/${auth.user.id}`;
-      const objectKey = `${namespace}/${uniqueFilename}`;
-
       try {
         await uploadBufferToS3(objectKey, buffer, detectedMime);
 
@@ -91,16 +90,32 @@ export async function uploadBase64File(
       }
     }
 
-    // Local fallback only when S3/R2 env is not configured in local dev
-    const uploadDir = path.join(process.cwd(), "public", "uploads");
-    if (!fs.existsSync(uploadDir)) {
-      fs.mkdirSync(uploadDir, { recursive: true });
+    // Local fallback only when S3/R2 env is not configured in local dev (served through authenticated /api/file)
+    const uploadsRoot = path.resolve(process.cwd(), "public", "uploads");
+    const filePath = path.resolve(uploadsRoot, objectKey);
+    if (!filePath.startsWith(uploadsRoot + path.sep)) {
+      return { success: false, error: "Path unggahan tidak valid" };
     }
-
-    const filePath = path.join(uploadDir, uniqueFilename);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, buffer);
 
-    return { success: true, url: `/uploads/${uniqueFilename}` };
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      actorRole: auth.user.role,
+      action: "DOCUMENT_UPLOADED",
+      entityType: "LocalObject",
+      entityId: objectKey,
+      metadata: {
+        originalFilename: filename,
+        mimeType: detectedMime,
+        sizeBytes: buffer.byteLength,
+        storage: "LOCAL_DISK",
+      },
+    });
+
+    const protectedUrl = `/api/file?key=${encodeURIComponent(objectKey)}`;
+    return { success: true, url: protectedUrl, objectKey };
   } catch (error) {
     console.error("Upload error:", error);
     return { success: false, error: "Gagal mengunggah file" };

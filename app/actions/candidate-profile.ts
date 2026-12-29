@@ -20,7 +20,9 @@ export async function getCandidateProfile() {
       where: { userId: (session.user as any).id },
       include: {
         documents: true,
-        user: true,
+        user: {
+          select: { id: true, name: true, email: true, role: true, image: true },
+        },
         province: true,
         city: true,
         applications: {
@@ -432,8 +434,21 @@ export async function deleteCandidateDocument(documentType: string) {
     
     if (!profile) return { success: false, error: "Profile not found" }
 
-    const existingDoc = profile.documents.find(d => d.documentType === documentType)
-    if (existingDoc) {
+    const aliasGroups: Record<string, string[]> = {
+      cv: ["cv", "curriculum vitae"],
+      ijazah: ["ijazah", "ijazah terakhir"],
+      ktp: ["ktp", "kartu tanda penduduk"],
+      kk: ["kk", "kartu keluarga"],
+      sertifikat: ["sertifikat", "sertifikat bnsp", "sertifikat pendukung", "bnsp", "certificate"],
+      photo: ["photo", "pas foto", "pas photo", "foto"],
+    };
+    const requestedLower = (documentType || "").toLowerCase().trim();
+    const matchingAliases = aliasGroups[requestedLower] || [requestedLower];
+
+    const matchingDocs = profile.documents.filter((d) =>
+      matchingAliases.includes((d.documentType || "").toLowerCase().trim())
+    );
+    for (const existingDoc of matchingDocs) {
       if (existingDoc.objectKey) {
         try {
           await deleteS3Object(existingDoc.objectKey)
@@ -445,7 +460,9 @@ export async function deleteCandidateDocument(documentType: string) {
       await prisma.candidateDocument.delete({
         where: { id: existingDoc.id }
       })
-      
+    }
+
+    if (matchingDocs.length > 0) {
       revalidatePath("/candidate/profile")
       return { success: true }
     }

@@ -24,7 +24,7 @@ export default async function EditJobPage({ params }: { params: Promise<{ id: st
     prisma.masterDepartment.findMany({ orderBy: { name: 'asc' } }),
   ]);
 
-  if (!job) {
+  if (!job || job.deletedAt) {
     notFound();
   }
 

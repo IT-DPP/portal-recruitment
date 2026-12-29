@@ -11,9 +11,9 @@ const STAGES = [
   { id: "stage_5", title: "Interview User", color: "#0097A7", light: "#e0f7fa", step: "05", sla: "5 Hari" },
   { id: "stage_6", title: "Offering", color: "#00796B", light: "#e0f2f1", step: "06", sla: "3 Hari" },
   { id: "stage_7", title: "MCU", color: "#00897B", light: "#e0f2f1", step: "07", sla: "5 Hari" },
-  { id: "stage_8", title: "Training", color: "#43A047", light: "#e8f5e9", step: "08", sla: "No Limit" },
-  { id: "stage_9", title: "Induction", color: "#388E3C", light: "#e8f5e9", step: "09", sla: "No Limit" },
-  { id: "stage_10", title: "PKWT (Hired)", color: "#2E7D32", light: "#e8f5e9", step: "10", sla: "No Limit" },
+  { id: "stage_8", title: "Training", color: "#43A047", light: "#e8f5e9", step: "08", sla: "30 Hari" },
+  { id: "stage_9", title: "Induction", color: "#388E3C", light: "#e8f5e9", step: "09", sla: "3 Hari" },
+  { id: "stage_10", title: "PKWT (Hired)", color: "#2E7D32", light: "#e8f5e9", step: "10", sla: "1 Hari" },
 ];
 
 interface Application {
@@ -155,7 +155,7 @@ export default function PipelineFunnelWidget({
               <p className="text-xs text-slate-600 max-w-xl mx-auto leading-relaxed">
                 {selectedJobId
                   ? "Belum ada kandidat yang melamar pada lowongan ini. Metrik konversi dan drop-off rate akan aktif seketika setelah lamaran masuk."
-                  : "Platform telah terkonfigurasi dengan 7 tahapan seleksi standar industri. Rasio kelulusan dan eliminasi kandidat per tahap akan terisi secara otomatis seiring pergerakan pelamar di menu Pipeline."}
+                  : "Platform telah terkonfigurasi dengan 10 tahapan seleksi standar industri. Rasio kelulusan dan eliminasi kandidat per tahap akan terisi secara otomatis seiring pergerakan pelamar di menu Pipeline."}
               </p>
             </div>
 
@@ -163,9 +163,9 @@ export default function PipelineFunnelWidget({
             <div>
               <p className="text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-3 flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-primary" />
-                Arsitektur 7 Tahapan Pipeline Seleksi
+                Arsitektur 10 Tahapan Pipeline Seleksi
               </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3">
                 {STAGES.map((s) => (
                   <div
                     key={s.id}
@@ -196,7 +196,7 @@ export default function PipelineFunnelWidget({
           </div>
         ) : (
           /* Active Funnel Diagram */
-          <div className="flex gap-6">
+          <div className="flex flex-col lg:flex-row gap-6 overflow-x-auto">
             {/* Funnel Diagram */}
             <div className="flex-1 space-y-1.5">
               {stats.map((stage, idx) => {
@@ -313,46 +313,70 @@ export default function PipelineFunnelWidget({
                 </h4>
                 {stats.slice(0, -1).map((stage, idx) => {
                   const nextTotal = stats[idx + 1]?.total || 0;
-                  const convRate =
+                  const convRateNum =
                     stage.total > 0
-                      ? ((nextTotal / stage.total) * 100).toFixed(0)
-                      : "0";
-                  const failRate = stage.total > 0 ? (100 - parseFloat(convRate)).toFixed(0) : "0";
+                      ? Math.round((nextTotal / stage.total) * 100)
+                      : 0;
+                  const rejectRateNum =
+                    stage.total > 0
+                      ? Math.round((stage.rejectedHere / stage.total) * 100)
+                      : 0;
+                  const inProgressRateNum =
+                    stage.total > 0
+                      ? Math.max(0, 100 - convRateNum - rejectRateNum)
+                      : 0;
                   return (
                     <div key={stage.stageId} className="space-y-1">
-                      <div className="flex justify-between items-center">
+                      <div className="flex justify-between items-center gap-2">
                         <span className="text-[11px] text-on-surface-variant truncate max-w-[90px]">
                           {stage.title} →
                         </span>
-                        <div className="flex gap-2">
+                        <div className="flex items-center gap-2 shrink-0">
                           <span
                             className={`text-[11px] font-bold ${
-                              parseInt(convRate) >= 70
+                              convRateNum >= 70
                                 ? "text-emerald-700"
-                                : parseInt(convRate) >= 40
+                                : convRateNum >= 40
                                 ? "text-amber-700"
-                                : "text-red-700"
+                                : "text-slate-700"
                             }`}
                           >
-                            {convRate}% Lolos
+                            {convRateNum}% Lolos
                           </span>
-                          <span className="text-[11px] font-bold text-red-600">
-                            {failRate}% Gagal
-                          </span>
+                          {rejectRateNum > 0 ? (
+                            <span className="text-[11px] font-bold text-red-600">
+                              {rejectRateNum}% Ditolak
+                            </span>
+                          ) : inProgressRateNum > 0 ? (
+                            <span className="text-[11px] font-semibold text-blue-600">
+                              {inProgressRateNum}% Proses
+                            </span>
+                          ) : null}
                         </div>
                       </div>
-                      <div className="w-full h-1 bg-red-100 rounded-full overflow-hidden flex">
+                      <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden flex">
                         <div
                           className={`h-full ${
-                            parseInt(convRate) >= 70
+                            convRateNum >= 70
                               ? "bg-emerald-500"
-                              : parseInt(convRate) >= 40
+                              : convRateNum >= 40
                               ? "bg-amber-500"
-                              : "bg-red-500"
+                              : "bg-emerald-600"
                           }`}
-                          style={{ width: `${convRate}%` }}
+                          style={{ width: `${convRateNum}%` }}
                         />
-                        <div className="h-full bg-red-500" style={{ width: `${failRate}%` }} />
+                        {inProgressRateNum > 0 && (
+                          <div
+                            className="h-full bg-blue-400"
+                            style={{ width: `${inProgressRateNum}%` }}
+                          />
+                        )}
+                        {rejectRateNum > 0 && (
+                          <div
+                            className="h-full bg-red-500"
+                            style={{ width: `${rejectRateNum}%` }}
+                          />
+                        )}
                       </div>
                     </div>
                   );

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { User, ChevronRight, Home, Menu } from 'lucide-react';
@@ -69,6 +69,28 @@ export default function Header({ onToggleMobile }: HeaderProps) {
   const pathname = usePathname();
   const { data: session } = useSession();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showProfileMenu) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        profileMenuRef.current &&
+        !profileMenuRef.current.contains(event.target as Node)
+      ) {
+        setShowProfileMenu(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowProfileMenu(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [showProfileMenu]);
 
   const handleLogout = () => {
     signOut({ callbackUrl: '/login' });
@@ -146,7 +168,7 @@ export default function Header({ onToggleMobile }: HeaderProps) {
       {/* Right Actions & Profile */}
       <div className="flex items-center gap-4 shrink-0">
         {/* User Profile Section */}
-        <div className="relative">
+        <div className="relative" ref={profileMenuRef}>
           <button
             onClick={() => setShowProfileMenu(!showProfileMenu)}
             className="flex items-center gap-3 pl-4 border-l border-table-border text-left focus:outline-none cursor-pointer hover:opacity-90 transition-opacity"

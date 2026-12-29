@@ -168,9 +168,13 @@ export function maskNik(nik?: string | null): string {
  * Normalisasi profil kandidat dengan mendekripsi field terproteksi (NIK dan KK).
  * Memastikan string asli 16 digit ditampilkan di antarmuka recruiter dan generator berkas.
  */
-export function normalizeCandidateProfile<T extends { nik?: string | null; kk?: string | null }>(
-  profile: T | null | undefined
-): T | null | undefined {
+export function normalizeCandidateProfile<
+  T extends {
+    nik?: string | null;
+    kk?: string | null;
+    user?: { password?: string | null; [key: string]: unknown } | null;
+  }
+>(profile: T | null | undefined): T | null | undefined {
   if (!profile) return profile;
   let nik = profile.nik;
   let kk = profile.kk;
@@ -184,10 +188,16 @@ export function normalizeCandidateProfile<T extends { nik?: string | null; kk?: 
   } catch {
     kk = profile.kk;
   }
+  let sanitizedUser = profile.user;
+  if (sanitizedUser && typeof sanitizedUser === "object" && "password" in sanitizedUser) {
+    const { password: _omittedPassword, ...safeUser } = sanitizedUser;
+    sanitizedUser = safeUser;
+  }
   return {
     ...profile,
     nik,
     kk,
+    ...(profile.user !== undefined ? { user: sanitizedUser } : {}),
   };
 }
 

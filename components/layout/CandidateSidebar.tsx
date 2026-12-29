@@ -41,7 +41,7 @@ export default function CandidateSidebar({
     { name: "Job Openings", href: "/candidate/jobs", icon: Briefcase },
     { name: "My Applications", href: "/candidate/history", icon: Clock },
     {
-      name: "History Application",
+      name: "Riwayat Lamaran",
       href: "/candidate/past-applications",
       icon: Clock,
     },

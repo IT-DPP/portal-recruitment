@@ -7,9 +7,17 @@ interface StatWidgetProps {
   icon: LucideIcon;
   trend?: string;
   trendUp?: boolean;
+  trendLabel?: string;
 }
 
-export default function StatWidget({ title, value, icon: Icon, trend, trendUp }: StatWidgetProps) {
+export default function StatWidget({
+  title,
+  value,
+  icon: Icon,
+  trend,
+  trendUp,
+  trendLabel = "vs last month",
+}: StatWidgetProps) {
   return (
     <div className="bg-white rounded-md shadow-sm border border-table-border p-5 flex flex-col justify-between">
       <div className="flex justify-between items-start mb-4">
@@ -26,7 +34,9 @@ export default function StatWidget({ title, value, icon: Icon, trend, trendUp }:
           <span className={`font-medium ${trendUp ? 'text-status-success' : 'text-status-error'}`}>
             {trend}
           </span>
-          <span className="text-on-surface-variant ml-2">vs last month</span>
+          {trendLabel && (
+            <span className="text-on-surface-variant ml-2">{trendLabel}</span>
+          )}
         </div>
       )}
     </div>

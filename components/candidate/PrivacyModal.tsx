@@ -11,24 +11,32 @@ export default function PrivacyModal() {
   useEffect(() => {
     if (status === "loading") return;
 
-    // Triggered when candidate logs in or visits candidate dashboard without prior acknowledgement in this session
-    const shouldShowExplicit = sessionStorage.getItem("showPrivacyModal") === "true";
-    const userId = (session?.user as any)?.id;
-    const sessionConsentKey = userId ? `dpp_privacy_acknowledged_${userId}` : "dpp_privacy_acknowledged_guest";
-    const alreadyAcknowledged = sessionStorage.getItem(sessionConsentKey) === "true";
+    try {
+      // Triggered when candidate logs in or visits candidate dashboard without prior acknowledgement in this session
+      const shouldShowExplicit = sessionStorage.getItem("showPrivacyModal") === "true";
+      const userId = (session?.user as any)?.id;
+      const sessionConsentKey = userId ? `dpp_privacy_acknowledged_${userId}` : "dpp_privacy_acknowledged_guest";
+      const alreadyAcknowledged = sessionStorage.getItem(sessionConsentKey) === "true";
 
-    if (shouldShowExplicit || (!alreadyAcknowledged && session?.user)) {
-      setIsOpen(true);
-      if (shouldShowExplicit) {
-        sessionStorage.removeItem("showPrivacyModal");
+      if (shouldShowExplicit || (!alreadyAcknowledged && session?.user)) {
+        setIsOpen(true);
+        if (shouldShowExplicit) {
+          sessionStorage.removeItem("showPrivacyModal");
+        }
       }
+    } catch {
+      // Ignore storage access errors in restricted privacy/iframe contexts
     }
   }, [session, status]);
 
   const handleAcknowledge = () => {
-    const userId = (session?.user as any)?.id;
-    const sessionConsentKey = userId ? `dpp_privacy_acknowledged_${userId}` : "dpp_privacy_acknowledged_guest";
-    sessionStorage.setItem(sessionConsentKey, "true");
+    try {
+      const userId = (session?.user as any)?.id;
+      const sessionConsentKey = userId ? `dpp_privacy_acknowledged_${userId}` : "dpp_privacy_acknowledged_guest";
+      sessionStorage.setItem(sessionConsentKey, "true");
+    } catch {
+      // Ignore storage access errors
+    }
     setIsOpen(false);
   };
 

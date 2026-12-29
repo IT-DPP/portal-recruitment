@@ -44,10 +44,30 @@ export default function FileUpload({
       return;
     }
 
-    // Validate type
-    const validTypes = ["application/pdf", "image/png", "image/jpeg", "image/jpg"];
+    // Validate type respecting the `accept` prop
+    const acceptLower = (accept || "").toLowerCase();
+    const allowPdf = !acceptLower || acceptLower.includes("pdf");
+    const allowPng = !acceptLower || acceptLower.includes("png") || acceptLower.includes("image/*");
+    const allowJpg =
+      !acceptLower ||
+      acceptLower.includes("jpg") ||
+      acceptLower.includes("jpeg") ||
+      acceptLower.includes("image/*");
+
+    const validTypes: string[] = [];
+    if (allowPdf) validTypes.push("application/pdf");
+    if (allowPng) validTypes.push("image/png");
+    if (allowJpg) validTypes.push("image/jpeg", "image/jpg");
+
     if (!validTypes.includes(file.type)) {
-      setError("Format file tidak valid. Harap unggah PDF, PNG, atau JPG.");
+      const allowedLabels = [
+        allowPdf ? "PDF" : null,
+        allowPng ? "PNG" : null,
+        allowJpg ? "JPG" : null,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      setError(`Format file tidak valid. Harap unggah ${allowedLabels || "PDF, PNG, atau JPG"}.`);
       return;
     }
 
@@ -142,7 +162,11 @@ export default function FileUpload({
             <UploadCloud className="w-5 h-5 text-primary" />
           </div>
           <p className="text-sm font-semibold text-on-surface mb-1">Click to upload or drag & drop</p>
-          <p className="text-xs text-on-surface-variant">PDF, PNG, JPG (Max. {maxSizeLabel})</p>
+          <p className="text-xs text-on-surface-variant">
+            {accept && !accept.toLowerCase().includes("pdf")
+              ? `PNG, JPG (Max. ${maxSizeLabel})`
+              : `PDF, PNG, JPG (Max. ${maxSizeLabel})`}
+          </p>
         </div>
       ) : (
         <div className="relative border border-outline-variant rounded-xl p-4 bg-white shadow-sm flex items-start gap-4">

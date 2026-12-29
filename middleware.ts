@@ -2,6 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { isCandidatePortalEnabled, isPublicJobsEnabled } from "@/lib/feature-flags";
 
+function withNoStoreHeaders(res: NextResponse): NextResponse {
+  res.headers.set(
+    "Cache-Control",
+    "no-store, no-cache, must-revalidate, proxy-revalidate"
+  );
+  res.headers.set("Pragma", "no-cache");
+  res.headers.set("Expires", "0");
+  return res;
+}
+
 export default async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
@@ -29,7 +39,7 @@ export default async function middleware(req: NextRequest) {
       return NextResponse.redirect(new URL("/dashboard", req.url));
     }
 
-    return NextResponse.next();
+    return withNoStoreHeaders(NextResponse.next());
   }
 
   // 2. Feature Flag Gate: Public Job Listings (/ and /jobs/*)
@@ -58,7 +68,7 @@ export default async function middleware(req: NextRequest) {
       return NextResponse.redirect(new URL(fallbackUrl, req.url));
     }
 
-    return NextResponse.next();
+    return withNoStoreHeaders(NextResponse.next());
   }
 
   // 4. API Gate: Global authentication & RBAC for API endpoints

@@ -125,7 +125,7 @@ export default function MultipleDocumentStoreWidget({
               <Plus className="w-4 h-4 text-primary" /> Tambah Rekap Dokumen Baru
             </h4>
             <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider bg-slate-200 px-2 py-0.5 rounded-full">
-              Lifetime SLA (No Limit)
+              Multi-Dokumen • Max 5MB
             </span>
           </div>
 

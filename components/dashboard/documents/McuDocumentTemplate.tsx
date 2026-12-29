@@ -482,13 +482,37 @@ export default function McuDocumentTemplate({
                   {contact?.billing?.company || "PT. Dian Pandu Pratama"}
                 </p>
                 <p style={{ margin: "0 0 2px 0" }}>
-                  Up : M Irfan Dzul Izzudin/{" "}
-                  <a
-                    href="mailto:irfandzul@dpp.co.id"
-                    style={{ color: "#0000ee", textDecoration: "underline" }}
-                  >
-                    irfandzul@dpp.co.id
-                  </a>
+                  {(() => {
+                    const billingUp =
+                      contact?.billing?.up ||
+                      "M Irfan Dzul Izzudin/ irfandzul@dpp.co.id";
+                    const emailMatch = billingUp.match(
+                      /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/
+                    );
+                    if (!emailMatch) {
+                      return <>Up : {billingUp}</>;
+                    }
+                    const email = emailMatch[1];
+                    const before = billingUp.slice(0, emailMatch.index);
+                    const after = billingUp.slice(
+                      (emailMatch.index ?? 0) + email.length
+                    );
+                    return (
+                      <>
+                        Up : {before}
+                        <a
+                          href={`mailto:${email}`}
+                          style={{
+                            color: "#0000ee",
+                            textDecoration: "underline",
+                          }}
+                        >
+                          {email}
+                        </a>
+                        {after}
+                      </>
+                    );
+                  })()}
                 </p>
                 <p style={{ margin: "0 0 1px 0" }}>
                   {contact?.billing?.addressLine1 ||
@@ -504,7 +528,7 @@ export default function McuDocumentTemplate({
               <div data-pdf-keep-together="true">
                 <div style={{ marginBottom: "12px", fontSize: "11pt" }}>
                   <p style={{ margin: 0 }}>
-                    Atas perhatian dan kerjasamanya kami ucapkan terima kasih.
+                    Atas perhatian dan kerja samanya kami ucapkan terima kasih.
                   </p>
                 </div>
 
@@ -528,16 +552,18 @@ export default function McuDocumentTemplate({
                       opacity: 0.22,
                     }}
                   >
-                    <img
-                      src={logoSrc}
-                      alt="Logo PT Dian Pandu Pratama"
-                      style={{
-                        width: "96px",
-                        height: "41px",
-                        display: "block",
-                        objectFit: "contain",
-                      }}
-                    />
+                    {showSignature && (
+                      <img
+                        src={logoSrc}
+                        alt="Logo PT Dian Pandu Pratama"
+                        style={{
+                          width: "96px",
+                          height: "41px",
+                          display: "block",
+                          objectFit: "contain",
+                        }}
+                      />
+                    )}
                   </div>
 
                   <p

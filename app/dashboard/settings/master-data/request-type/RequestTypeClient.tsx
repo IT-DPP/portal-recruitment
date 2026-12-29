@@ -42,15 +42,19 @@ export default function RequestTypeClient({ initialData }: RequestTypeClientProp
         setFormData({ name: '', code: '' });
         setIsModalOpen(false);
       } catch (error: any) {
-         console.error(error);
+        console.error(error);
+        await modal.alert("Error", error?.message || "Gagal menyimpan tipe permintaan.");
       }
     });
   };
 
   const handleDelete = async (id: string) => {
-    if(await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini?", true)) {
+    if (await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data ini?", true)) {
       startTransition(async () => {
-         await deleteRequestType(id);
+        const res = await deleteRequestType(id);
+        if (!res.success) {
+          await modal.alert("Gagal Menghapus", res.error || "Data tipe permintaan tidak dapat dihapus.");
+        }
       });
     }
   };

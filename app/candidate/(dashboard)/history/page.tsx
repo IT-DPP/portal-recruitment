@@ -16,14 +16,14 @@ export default async function HistoryPage() {
   const isBlacklisted = !!profile?.isBlacklisted;
   const blacklistReason = profile?.blacklistReason;
 
-  // Include active applications (ACTIVE, or HIRED that are still ongoing in Training/Induction/PKWT stages)
+  // Include active applications (ACTIVE, or HIRED that are still ongoing in Training/Induction/PKWT stages even if job closed)
   const applications =
     profile?.applications?.filter((app: any) => {
       if (isBlacklisted) return false;
-      if (app.job?.status === "CLOSED") return false;
-      if (app.status === "REJECTED") return false;
-      if (app.status === "ACTIVE") return true;
+      if (app.status === "REJECTED" || app.status === "WITHDRAWN") return false;
       if (app.status === "HIRED" && app.currentStageId && app.currentStageId !== "Hired") return true;
+      if (app.job?.status === "CLOSED") return false;
+      if (app.status === "ACTIVE") return true;
       return false;
     }) || [];
 

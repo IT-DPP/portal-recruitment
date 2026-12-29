@@ -97,8 +97,17 @@ export default function PipelineBoard({
       }
 
       // Check offering letter locked
-      const stageDataStr = app.stageData;
-      const stageData = stageDataStr ? (typeof stageDataStr === "string" ? JSON.parse(stageDataStr) : stageDataStr) : {};
+      let stageData: Record<string, any> = {};
+      if (app.stageData) {
+        try {
+          stageData =
+            typeof app.stageData === "string"
+              ? JSON.parse(app.stageData)
+              : app.stageData;
+        } catch {
+          stageData = {};
+        }
+      }
       if (app.currentStageId === "stage_6" && targetStageId !== "stage_6" && targetStageId !== "Rejected") {
         const d = stageData.offeringLetter || {};
         if (d.candidateResponse?.status !== "ACCEPTED") {
@@ -123,28 +132,54 @@ export default function PipelineBoard({
     setDraggedAppId(null);
   };
 
-  // Submit Overdue Note
+  // Submit Overdue Note (merges safely into stageData so other stage data is never wiped)
   const submitOverdueNote = async () => {
     if (!showOverdueModal || !overdueNote.trim()) return;
 
     const appIndex = applications.findIndex((a: any) => a.id === showOverdueModal);
     if (appIndex !== -1) {
       const appToUpdate = { ...applications[appIndex] };
-      const currentNotes = appToUpdate.stageNotes || {};
-      appToUpdate.stageNotes = {
+      let existingStageData: Record<string, any> = {};
+      if (appToUpdate.stageData) {
+        try {
+          existingStageData =
+            typeof appToUpdate.stageData === "string"
+              ? JSON.parse(appToUpdate.stageData)
+              : { ...appToUpdate.stageData };
+        } catch {
+          existingStageData = {};
+        }
+      }
+
+      const currentNotes = existingStageData.stageNotes || appToUpdate.stageNotes || {};
+      const nextStageNotes = {
         ...currentNotes,
-        [appToUpdate.currentStageId]: overdueNote,
+        [appToUpdate.currentStageId]: overdueNote.trim(),
+      };
+      const mergedStageData = {
+        ...existingStageData,
+        stageNotes: nextStageNotes,
       };
 
-      const { updateApplicationStageData } = await import("@/app/actions/job");
-      await updateApplicationStageData(showOverdueModal, {
-        stageNotes: appToUpdate.stageNotes,
-      });
+      try {
+        const { updateApplicationStageData } = await import("@/app/actions/job");
+        const res = await updateApplicationStageData(showOverdueModal, mergedStageData);
+        if (!res.success) {
+          setErrorModal(res.error || "Gagal menyimpan catatan overdue.");
+          return;
+        }
 
-      const updatedApps = applications.map((app: any) =>
-        app.id === showOverdueModal ? appToUpdate : app
-      );
-      setApplications(updatedApps);
+        appToUpdate.stageNotes = nextStageNotes;
+        appToUpdate.stageData = mergedStageData;
+
+        const updatedApps = applications.map((app: any) =>
+          app.id === showOverdueModal ? appToUpdate : app
+        );
+        setApplications(updatedApps);
+      } catch {
+        setErrorModal("Terjadi kesalahan saat menyimpan catatan overdue.");
+        return;
+      }
     }
 
     setShowOverdueModal(null);
@@ -223,7 +258,7 @@ export default function PipelineBoard({
         <div>
           <h3 className="text-lg font-bold text-slate-900 tracking-tight">Candidate Pipeline</h3>
           <p className="text-xs text-slate-500">
-            Kelola tahapan kandidat secara drag-and-drop atau gunakan multi-select untuk aksi massal.
+            Kelola tahapan kandidat secara drag-and-drop atau buka detail verifikasi pada setiap kartu.
           </p>
         </div>
 
@@ -295,7 +330,7 @@ export default function PipelineBoard({
                   <Clock className="w-3 h-3" />
                   Batas:{" "}
                   {stage.slaDays === 0 || stage.stage?.slaDays === 0
-                    ? "No Limit (Lifetime SLA)"
+                    ? "Tanpa Batas SLA"
                     : new Date(stage.deadlineDate).toLocaleDateString("id-ID")}
                 </p>
 
@@ -317,7 +352,6 @@ export default function PipelineBoard({
                 {stageApps.map((app) => {
                   const profile = candidateProfiles[app.candidateProfileId] || {};
                   const isAppOverdue = stageStatus.type === "overdue";
-                  const hasNote = app.stageNotes && app.stageNotes[app.currentStageId];
 
                   let appStageData: any = {};
                   if (app.stageData) {
@@ -328,6 +362,11 @@ export default function PipelineBoard({
                       appStageData = {};
                     }
                   }
+                  const hasNote =
+                    (appStageData.stageNotes && appStageData.stageNotes[app.currentStageId]) ||
+                    (app.stageNotes && app.stageNotes[app.currentStageId]) ||
+                    stage.overdueNotes ||
+                    "";
                   const isOfferingStage = app.currentStageId === "stage_6";
                   const offeringResponseStatus = appStageData.offeringLetter?.candidateResponse?.status;
                   const isOfferingLocked = isOfferingStage && offeringResponseStatus !== "ACCEPTED";

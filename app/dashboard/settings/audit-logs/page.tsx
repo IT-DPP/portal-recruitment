@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, ShieldAlert, Search, Download, RefreshCw } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { useDebounce } from "@/hooks/useDebounce";
 
 interface AuditLogEntry {
   id: string;
@@ -41,6 +42,7 @@ export default function AuditLogsPage() {
 
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebounce(search, 350);
   const [actionFilter, setActionFilter] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthorized, setIsAuthorized] = useState(false);
@@ -50,7 +52,7 @@ export default function AuditLogsPage() {
     try {
       const params = new URLSearchParams();
       if (actionFilter) params.set("action", actionFilter);
-      if (search.trim()) params.set("search", search.trim());
+      if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
       params.set("limit", "200");
 
       const res = await fetch(`/api/audit-logs?${params.toString()}`);
@@ -63,7 +65,7 @@ export default function AuditLogsPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [actionFilter, search]);
+  }, [actionFilter, debouncedSearch]);
 
   useEffect(() => {
     if (status === "loading") return;

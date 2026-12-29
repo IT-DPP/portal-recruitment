@@ -56,15 +56,19 @@ export default function RejectionMessageClient({ initialData, stages }: Rejectio
         setFormData({ message: '', code: '', stageId: '' });
         setIsModalOpen(false);
       } catch (error: any) {
-         console.error(error);
+        console.error(error);
+        await modal.alert("Error", error?.message || "Gagal menyimpan template penolakan.");
       }
     });
   };
 
   const handleDelete = async (id: string) => {
-    if(await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data pesan penolakan ini?", true)) {
+    if (await modal.confirm("Konfirmasi Hapus", "Apakah Anda yakin ingin menghapus data pesan penolakan ini?", true)) {
       startTransition(async () => {
-         await deleteRejectionMessage(id);
+        const res = await deleteRejectionMessage(id);
+        if (!res.success) {
+          await modal.alert("Gagal Menghapus", res.error || "Data pesan penolakan tidak dapat dihapus.");
+        }
       });
     }
   };
