@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Menu, User } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import CandidateSidebar from "@/components/layout/CandidateSidebar";
 import PrivacyModal from "@/components/candidate/PrivacyModal";
@@ -14,9 +15,28 @@ export default function CandidateDashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { data: session } = useSession();
+  const router = useRouter();
+  const { data: session, status } = useSession();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+
+  // Redirect cleanly if session is unauthenticated (avoid Back-button loop)
+  useEffect(() => {
+    if (status === "unauthenticated") {
+      router.replace("/login");
+    }
+  }, [status, router]);
+
+  // If browser restores page from BFCache after logout, force reload to re-verify session
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        window.location.reload();
+      }
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
 
   // Restore persisted desktop collapse state
   useEffect(() => {
@@ -40,6 +60,21 @@ export default function CandidateDashboardLayout({
   };
 
   const userName = session?.user?.name || "Kandidat";
+
+  if (status === "loading" || status === "unauthenticated" || !session) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-surface-bright">
+        <div className="text-center">
+          <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+          <p className="text-sm text-on-surface-variant">
+            {status === "unauthenticated"
+              ? "Mengalihkan ke halaman login..."
+              : "Loading..."}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen bg-surface-bright font-sans overflow-hidden relative">
